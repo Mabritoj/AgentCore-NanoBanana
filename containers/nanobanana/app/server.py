@@ -1,6 +1,7 @@
 """MCP server exposing Google Gemini ("Nano Banana") image generation.
 
-Runs as an AgentCore Runtime container: streamable-HTTP MCP on 0.0.0.0:8000/mcp, stateless.
+Runs as an AgentCore Runtime container: streamable-HTTP MCP on 0.0.0.0:8000/mcp, stateless. Built on mcp 2.x
+(MCPServer), which speaks MCP protocol 2026-07-28 as well as the earlier versions clients may negotiate.
 """
 import base64
 import logging
@@ -11,8 +12,8 @@ from functools import lru_cache
 from typing import Annotated, Literal
 
 import boto3
-from mcp.server.fastmcp import FastMCP, Image
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver import Image, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse
@@ -30,13 +31,11 @@ DEFAULT_DELIVERY = os.environ.get("DEFAULT_DELIVERY", "inline" if not IMAGE_BUCK
 MAX_REFERENCE_IMAGES = 10
 MAX_REFERENCE_BYTES = 7 * 1024 * 1024
 
-mcp = FastMCP(
-    "nanobanana",
-    host="0.0.0.0",
-    port=8000,
-    stateless_http=True,
-    json_response=True,
-)
+mcp = MCPServer("nanobanana")
+
+# AgentCore Runtime contract: stateless streamable HTTP on 0.0.0.0:8000/mcp. Binding to 0.0.0.0 also leaves the
+# SDK's localhost-only Host header check off; the runtime only receives traffic through AgentCore.
+HTTP_OPTIONS = {"host": "0.0.0.0", "stateless_http": True, "json_response": True}
 
 Delivery = Literal["inline", "url", "both"]
 ModelName = Literal["flash", "flash-lite", "pro", "legacy"]
@@ -151,4 +150,4 @@ async def ping(_: Request) -> PlainTextResponse:
 
 
 if __name__ == "__main__":
-    mcp.run(transport="streamable-http")
+    mcp.run(transport="streamable-http", port=8000, **HTTP_OPTIONS)

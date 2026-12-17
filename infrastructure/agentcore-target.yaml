@@ -63,3 +63,5 @@ Resources:
 Outputs:
   GatewayTargetName:
     Value: !Ref AppName
+  GatewayTargetId:
+    Value: !GetAtt GatewayTarget.TargetId

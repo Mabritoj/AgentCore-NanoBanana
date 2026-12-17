@@ -16,6 +16,10 @@ Parameters:
     Type: String
   ImageBucketArn:
     Type: String
+  IdleSessionTimeoutSeconds:
+    Type: Number
+  MaxSessionLifetimeSeconds:
+    Type: Number
 
 Resources:
   RuntimeRole:
@@ -57,6 +61,26 @@ Resources:
                   - logs:PutLogEvents
                   - logs:DescribeLogStreams
                 Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/*"
+              # AgentCore Observability: OpenTelemetry traces (X-Ray) and metrics from opentelemetry-instrument.
+              - Sid: LogsDescribe
+                Effect: Allow
+                Action: logs:DescribeLogGroups
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:*"
+              - Sid: XRayTraces
+                Effect: Allow
+                Action:
+                  - xray:PutTraceSegments
+                  - xray:PutTelemetryRecords
+                  - xray:GetSamplingRules
+                  - xray:GetSamplingTargets
+                Resource: "*" # these actions do not support resource-level permissions
+              - Sid: Metrics
+                Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*" # PutMetricData has no resource-level permissions; scoped by namespace instead
+                Condition:
+                  StringEquals:
+                    cloudwatch:namespace: bedrock-agentcore
               - Sid: ReadGeminiKey
                 Effect: Allow
                 Action: secretsmanager:GetSecretValue
@@ -81,6 +105,10 @@ Resources:
       NetworkConfiguration:
         NetworkMode: PUBLIC
       ProtocolConfiguration: MCP
+      # The server is stateless, so an idle session holds nothing worth keeping; release its compute sooner.
+      LifecycleConfiguration:
+        IdleRuntimeSessionTimeout: !Ref IdleSessionTimeoutSeconds
+        MaxLifetime: !Ref MaxSessionLifetimeSeconds
       EnvironmentVariables:
         GEMINI_SECRET_ARN: !Ref GeminiSecretArn
         IMAGE_BUCKET: !Ref ImageBucketName

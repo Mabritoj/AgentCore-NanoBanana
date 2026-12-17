@@ -31,6 +31,17 @@ Parameters:
     Default: "false"
     Description: Register the runtime as a target on the shared gateway. Only prd sets this; there is one gateway and it is production
 
+  IdleSessionTimeoutSeconds:
+    Type: Number
+    Default: 300
+    MinValue: 60
+    Description: Seconds an idle runtime session is kept before its compute is released (AgentCore default is 900)
+  MaxSessionLifetimeSeconds:
+    Type: Number
+    Default: 3600
+    MinValue: 60
+    Description: Upper bound on one runtime session's lifetime (AgentCore default is 28800)
+
 Conditions:
   HasImage: !Not [!Equals [!Ref ImageTag, ""]]
   HasGateway: !Equals [!Ref RegisterWithGateway, "true"]
@@ -65,6 +76,8 @@ Resources:
           Fn::ImportValue: !Sub "${SharedExportPrefix}-artifactsbucketname"
         ImageBucketArn:
           Fn::ImportValue: !Sub "${SharedExportPrefix}-artifactsbucketarn"
+        IdleSessionTimeoutSeconds: !Ref IdleSessionTimeoutSeconds
+        MaxSessionLifetimeSeconds: !Ref MaxSessionLifetimeSeconds
 
   AgentCoreTargetStack:
     Type: AWS::CloudFormation::Stack
@@ -86,3 +99,7 @@ Outputs:
   GatewayTargetName:
     Condition: RegisterTarget
     Value: !GetAtt AgentCoreTargetStack.Outputs.GatewayTargetName
+  GatewayTargetId:
+    Condition: RegisterTarget
+    Description: Used by scripts/deploy.sh to re-synchronize the gateway's tool list after a deploy
+    Value: !GetAtt AgentCoreTargetStack.Outputs.GatewayTargetId

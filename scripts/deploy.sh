@@ -8,7 +8,8 @@
 # ironbear-agentcore stack, which must be deployed first with this app listed in AppRepositories.
 #
 # Usage: GEMINI_API_KEY=... ./scripts/deploy.sh [dev|prd]
-# Prereqs: AWS credentials + region, sam CLI, docker with buildx.
+# Prereqs: AWS credentials + region, sam CLI, docker with buildx, and an AWS CLI v2 recent enough to have
+# bedrock-agentcore-control synchronize-gateway-targets (prd only).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -67,6 +68,37 @@ echo "==> sam deploy (runtime, ImageTag=$TAG)"
 deploy --parameter-overrides "$OVERRIDES ImageTag=\"$TAG\""
 
 RUNTIME_ARN="$(out RuntimeArn)"
+
+# The gateway caches the target's tool list (ListingMode DEFAULT). A new image can change the tools, so ask the
+# gateway to fetch them again, then wait for the result.
+target_status() { aws bedrock-agentcore-control get-gateway-target --gateway-identifier "$GATEWAY_ID" \
+  --target-id "$TARGET_ID" --query status --output text; }
+wait_target() {
+  local status
+  for _ in $(seq 1 60); do
+    status="$(target_status)"
+    case "$status" in
+      CREATING|UPDATING|SYNCHRONIZING) sleep 5 ;;
+      *) echo "$status"; return ;;
+    esac
+  done
+  echo "TIMEOUT"
+}
+TARGET_ID="$(out GatewayTargetId 2>/dev/null | grep -v '^None$' || true)"
+if [[ -n "$TARGET_ID" ]]; then
+  GATEWAY_ID="$(aws cloudformation list-exports --query "Exports[?Name=='$SHARED-gatewayid'].Value" --output text)"
+  echo "==> Synchronizing gateway target $TARGET_ID on gateway $GATEWAY_ID"
+  wait_target >/dev/null
+  aws bedrock-agentcore-control synchronize-gateway-targets --gateway-identifier "$GATEWAY_ID" \
+    --target-id-list "$TARGET_ID" >/dev/null
+  SYNC_STATUS="$(wait_target)"
+  if [[ "$SYNC_STATUS" != "READY" ]]; then
+    echo "!! Gateway target is $SYNC_STATUS after synchronizing. Reasons:" >&2
+    aws bedrock-agentcore-control get-gateway-target --gateway-identifier "$GATEWAY_ID" \
+      --target-id "$TARGET_ID" --query statusReasons --output text >&2
+    exit 1
+  fi
+fi
 
 cat <<MSG
 

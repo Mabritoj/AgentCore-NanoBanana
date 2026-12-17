@@ -13,4 +13,6 @@ USER runtime
 
 # MCP protocol contract for AgentCore Runtime: 0.0.0.0:8000/mcp
 EXPOSE 8000
-CMD ["python", "-m", "app.server"]
+# opentelemetry-instrument (aws-opentelemetry-distro) sends traces to AgentCore Observability; the runtime
+# supplies the OTEL_* settings. Run "python -m app.server" directly to skip instrumentation locally.
+CMD ["opentelemetry-instrument", "python", "-m", "app.server"]

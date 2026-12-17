@@ -7,8 +7,7 @@ import time
 import httpx
 import pytest
 import uvicorn
-from mcp import ClientSession
-from mcp.client.streamable_http import streamablehttp_client
+from mcp import Client
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
 
@@ -26,7 +25,7 @@ def _fake_gemini(request: httpx.Request) -> httpx.Response:
 
 @pytest.fixture(scope="module")
 def server():
-    # FastMCP's session manager can only be started once per process, so one server per module.
+    # The streamable HTTP session manager can only be started once per process, so one server per module.
     monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     from app import gemini, server as srv
@@ -38,8 +37,7 @@ def server():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    srv.mcp.settings.host, srv.mcp.settings.port = "127.0.0.1", port
-    app = srv.mcp.streamable_http_app()
+    app = srv.mcp.streamable_http_app(**srv.HTTP_OPTIONS)
     uv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     t = threading.Thread(target=uv.run, daemon=True)
     t.start()
@@ -54,42 +52,47 @@ def server():
 
 
 async def _call(url, tool, args):
-    async with streamablehttp_client(f"{url}/mcp") as (r, w, _):
-        async with ClientSession(r, w) as s:
-            await s.initialize()
-            tools = {t.name for t in (await s.list_tools()).tools}
-            return tools, await s.call_tool(tool, args)
+    async with Client(f"{url}/mcp") as c:
+        tools = {t.name for t in (await c.list_tools()).tools}
+        return tools, await c.call_tool(tool, args)
 
 
 @pytest.mark.asyncio
 async def test_generate_image_returns_image(server):
     tools, res = await _call(server, "generate_image", {"prompt": "a banana", "aspect_ratio": "16:9"})
     assert tools == {"generate_image", "edit_image"}
-    assert not res.isError
+    assert not res.is_error
     img = next(c for c in res.content if c.type == "image")
     assert base64.b64decode(img.data) == PNG
-    assert img.mimeType == "image/png"
+    assert img.mime_type == "image/png"
 
 
 @pytest.mark.asyncio
 async def test_edit_image_rejects_bad_base64(server):
     _, res = await _call(server, "edit_image", {"prompt": "x", "images_base64": ["!!notbase64!!"]})
-    assert res.isError
+    assert res.is_error
 
 
 @pytest.mark.asyncio
 async def test_edit_image_ok(server):
     _, res = await _call(server, "edit_image", {"prompt": "blue", "images_base64": [base64.b64encode(PNG).decode()]})
-    assert not res.isError
+    assert not res.is_error
 
 
 @pytest.mark.asyncio
 async def test_url_delivery_without_bucket_errors(server):
     _, res = await _call(server, "generate_image", {"prompt": "x", "delivery": "url"})
-    assert res.isError
+    assert res.is_error
 
 
 @pytest.mark.asyncio
 async def test_invalid_aspect_ratio_rejected(server):
     _, res = await _call(server, "generate_image", {"prompt": "x", "aspect_ratio": "7:3"})
-    assert res.isError
+    assert res.is_error
+
+
+@pytest.mark.asyncio
+async def test_negotiates_2026_07_28(server):
+    # AgentCore Gateway's MCP Tasks support and stateless progress depend on this protocol version.
+    async with Client(f"{server}/mcp") as c:
+        assert c.protocol_version == "2026-07-28"

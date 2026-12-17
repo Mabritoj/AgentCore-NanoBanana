@@ -69,7 +69,8 @@ GEMINI_API_KEY=... ./scripts/deploy.sh dev     # or prd
 The script runs `sam build` + `sam deploy --config-env <env>` twice: first without `ImageTag` (creates the
 secret; the `RuntimeStack` is skipped by the `HasImage` condition), then, after building and
 pushing the **linux/arm64** image to `ironbear-agentcore/nanobanana`, with `ImageTag` set so the runtime (`serverProtocol=MCP`, default IAM inbound auth) is
-created or updated. It prints the gateway target settings at the end.
+created or updated. In prd it then calls `SynchronizeGatewayTargets` so the gateway picks up any change to the
+tools, and waits for the target to be `READY` again. It prints the gateway target settings at the end.
 
 ## Add to the Gateway
 
@@ -82,6 +83,9 @@ created or updated. It prints the gateway target settings at the end.
 - **Permission:** an `AWS::BedrockAgentCore::ResourcePolicy` on the runtime allows the gateway role (imported from
   `ironbear-agentcore-gatewayrolearn`) to call `bedrock-agentcore:InvokeAgentRuntime`. The gateway repo is not modified.
 - **Tool names:** `nanobanana___generate_image` and `nanobanana___edit_image` (target name + three underscores).
+- **Tool list sync:** the target uses `ListingMode: DEFAULT`, so the gateway keeps its own copy of the tool list.
+  `deploy.sh` re-synchronizes it after every prd deploy. If you change the runtime any other way, run
+  `aws bedrock-agentcore-control synchronize-gateway-targets --gateway-identifier <gateway id> --target-id-list <GatewayTargetId output>`.
 - **Order:** the gateway stack must already be deployed in the same account and region.
 
 MCP clients (Claude, Cursor) connect to the gateway's own `/mcp` URL using the gateway's inbound auth.
@@ -102,6 +106,15 @@ GEMINI_API_KEY=... .venv/bin/python -m app.server # serves http://localhost:8000
 ## Notes
 
 - Runtime contract: stateless streamable HTTP on `0.0.0.0:8000/mcp`, arm64.
+- MCP SDK: `mcp` 2.x (`MCPServer`). The server negotiates protocol 2026-07-28 with clients that support it and
+  falls back to earlier versions (2025-06-18 tested) for older clients.
+- Sessions: the server keeps no state, so `IdleSessionTimeoutSeconds` (default 300) and `MaxSessionLifetimeSeconds`
+  (default 3600) are set below AgentCore's defaults (900 and 28800) to release idle compute sooner. Raise them if
+  cold starts show up in latency.
+- Observability: the container runs under `opentelemetry-instrument` (`aws-opentelemetry-distro`) and the runtime
+  role can write X-Ray traces and `bedrock-agentcore` metrics. Traces only appear in the AgentCore Observability
+  views once CloudWatch Transaction Search is enabled for the account (one-time, in the CloudWatch console under
+  Application Signals > Transaction Search).
 - Presigned URLs are signed with the runtime role's temporary credentials, so they may expire earlier than
   `IMAGE_URL_TTL_SECONDS` (credential lifetime caps them).
 - Large inline images inflate MCP responses; prefer `delivery=url` for 2K/4K output.
