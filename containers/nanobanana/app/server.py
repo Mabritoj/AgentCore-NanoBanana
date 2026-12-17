@@ -23,6 +23,8 @@ logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
 log = logging.getLogger("nanobanana")
 
 IMAGE_BUCKET = os.environ.get("IMAGE_BUCKET", "")
+# The bucket is shared by AgentCore apps; this app's role may only write under its own prefix.
+IMAGE_PREFIX = os.environ.get("IMAGE_PREFIX", "images/")
 URL_TTL_SECONDS = int(os.environ.get("IMAGE_URL_TTL_SECONDS", "3600"))
 DEFAULT_DELIVERY = os.environ.get("DEFAULT_DELIVERY", "inline" if not IMAGE_BUCKET else "both")
 MAX_REFERENCE_IMAGES = 10
@@ -58,7 +60,7 @@ def _api_key() -> str:
 
 def _s3_url(data: bytes, mime: str) -> str:
     ext = "jpg" if "jpeg" in mime else mime.split("/")[-1]
-    key = f"images/{time.strftime('%Y/%m/%d')}/{uuid.uuid4().hex}.{ext}"
+    key = f"{IMAGE_PREFIX}{time.strftime('%Y/%m/%d')}/{uuid.uuid4().hex}.{ext}"
     s3 = _s3()
     s3.put_object(Bucket=IMAGE_BUCKET, Key=key, Body=data, ContentType=mime)
     return s3.generate_presigned_url(

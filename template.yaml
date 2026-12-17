@@ -10,7 +10,10 @@ Parameters:
     Type: String
     Default: nanobanana
     AllowedPattern: "^[a-z][a-z0-9]{0,19}$"
-    Description: Lowercase alphanumeric prefix used in resource names (the runtime name only allows letters, digits, underscores)
+    Description: >-
+      Lowercase alphanumeric app name. Used in resource names (the runtime name only allows letters, digits,
+      underscores) and must be listed in AppRepositories on the ironbear-agentcore stack, which owns this
+      app's ECR repository (ironbear-agentcore/<AppName>) and the shared artifacts bucket
   Environment:
     Type: String
     AllowedValues: [dev, prd]
@@ -18,26 +21,22 @@ Parameters:
     Type: String
     Default: ""
     Description: Container image tag in ECR. Leave empty on the first deploy; the runtime is only created once a tag is supplied (see scripts/deploy.sh)
-
-  GatewayExportPrefix:
+  SharedExportPrefix:
     Type: String
-    Default: ""
-    Description: Export prefix of the AgentCore Gateway stack to register with, for example ironbear-agentcore-prd. Leave empty to skip registration (the dev environment, since only a prd gateway exists)
+    Default: ironbear-agentcore
+    Description: Export prefix of the shared ironbear-agentcore stack (ECR repository, artifacts bucket, gateway)
+  RegisterWithGateway:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "false"
+    Description: Register the runtime as a target on the shared gateway. Only prd sets this; there is one gateway and it is production
 
 Conditions:
   HasImage: !Not [!Equals [!Ref ImageTag, ""]]
-  HasGateway: !Not [!Equals [!Ref GatewayExportPrefix, ""]]
+  HasGateway: !Equals [!Ref RegisterWithGateway, "true"]
   RegisterTarget: !And [!Condition HasImage, !Condition HasGateway]
 
 Resources:
-  EcrStack:
-    Type: AWS::CloudFormation::Stack
-    Properties:
-      TemplateURL: infrastructure/ecr.yaml
-      Parameters:
-        AppName: !Ref AppName
-        Environment: !Ref Environment
-
   StorageStack:
     Type: AWS::CloudFormation::Stack
     Properties:
@@ -54,11 +53,18 @@ Resources:
       Parameters:
         AppName: !Ref AppName
         Environment: !Ref Environment
-        ContainerUri: !Sub "${EcrStack.Outputs.RepositoryUri}:${ImageTag}"
-        RepositoryArn: !GetAtt EcrStack.Outputs.RepositoryArn
+        # The ECR repository and the artifacts bucket belong to the shared ironbear-agentcore stack.
+        ContainerUri: !Sub
+          - "${RepositoryUri}:${ImageTag}"
+          - RepositoryUri:
+              Fn::ImportValue: !Sub "${SharedExportPrefix}-ecr-${AppName}-uri"
+        RepositoryArn:
+          Fn::ImportValue: !Sub "${SharedExportPrefix}-ecr-${AppName}-arn"
         GeminiSecretArn: !GetAtt StorageStack.Outputs.GeminiSecretArn
-        ImageBucketName: !GetAtt StorageStack.Outputs.ImageBucketName
-        ImageBucketArn: !GetAtt StorageStack.Outputs.ImageBucketArn
+        ImageBucketName:
+          Fn::ImportValue: !Sub "${SharedExportPrefix}-artifactsbucketname"
+        ImageBucketArn:
+          Fn::ImportValue: !Sub "${SharedExportPrefix}-artifactsbucketarn"
 
   AgentCoreTargetStack:
     Type: AWS::CloudFormation::Stack
@@ -67,13 +73,11 @@ Resources:
       TemplateURL: infrastructure/agentcore-target.yaml
       Parameters:
         AppName: !Ref AppName
-        GatewayExportPrefix: !Ref GatewayExportPrefix
+        GatewayExportPrefix: !Ref SharedExportPrefix
         RuntimeArn: !GetAtt RuntimeStack.Outputs.RuntimeArn
         RuntimeId: !GetAtt RuntimeStack.Outputs.RuntimeId
 
 Outputs:
-  RepositoryUri:
-    Value: !GetAtt EcrStack.Outputs.RepositoryUri
   GeminiSecretArn:
     Value: !GetAtt StorageStack.Outputs.GeminiSecretArn
   RuntimeArn:

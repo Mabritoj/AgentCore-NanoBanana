@@ -66,7 +66,8 @@ Resources:
                 Action:
                   - s3:PutObject
                   - s3:GetObject
-                Resource: !Sub "${ImageBucketArn}/images/*"
+                # Shared bucket: this app may only touch its own prefix.
+                Resource: !Sub "${ImageBucketArn}/${AppName}/${Environment}/*"
 
   McpRuntime:
     Type: AWS::BedrockAgentCore::Runtime
@@ -83,6 +84,7 @@ Resources:
       EnvironmentVariables:
         GEMINI_SECRET_ARN: !Ref GeminiSecretArn
         IMAGE_BUCKET: !Ref ImageBucketName
+        IMAGE_PREFIX: !Sub "${AppName}/${Environment}/images/"
 
 Outputs:
   RuntimeArn:

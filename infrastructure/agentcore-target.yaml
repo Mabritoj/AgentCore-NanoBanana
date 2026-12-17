@@ -6,7 +6,7 @@ Parameters:
     Type: String
   GatewayExportPrefix:
     Type: String
-    Description: Export prefix of the target AgentCore Gateway stack, for example ironbear-agentcore-prd
+    Description: Export prefix of the shared ironbear-agentcore stack, for example ironbear-agentcore
   RuntimeArn:
     Type: String
   RuntimeId:
@@ -36,7 +36,7 @@ Resources:
             ]
           }
         - GatewayRoleArn:
-            Fn::ImportValue: !Sub "${GatewayExportPrefix}-GatewayRoleArn"
+            Fn::ImportValue: !Sub "${GatewayExportPrefix}-gatewayrolearn"
 
   GatewayTarget:
     Type: AWS::BedrockAgentCore::GatewayTarget
@@ -46,7 +46,7 @@ Resources:
       Name: !Ref AppName
       Description: Generate and edit images with Google Nano Banana (Gemini image models)
       GatewayIdentifier:
-        Fn::ImportValue: !Sub "${GatewayExportPrefix}-GatewayId"
+        Fn::ImportValue: !Sub "${GatewayExportPrefix}-gatewayid"
       TargetConfiguration:
         Mcp:
           McpServer:
