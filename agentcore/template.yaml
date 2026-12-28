@@ -68,10 +68,10 @@ Conditions:
   RegisterTarget: !Equals [!Ref RegisterWithGateway, "true"]
 
 Resources:
-  StorageStack:
+  SecretsStack:
     Type: AWS::CloudFormation::Stack
     Properties:
-      TemplateURL: infrastructure/storage.yaml
+      TemplateURL: infrastructure/secrets.yaml
       Parameters:
         AppName: !Ref AppName
         Environment: !Ref Environment
@@ -90,7 +90,7 @@ Resources:
               Fn::ImportValue: !Sub "${SharedExportPrefix}-ecr-${AppName}-uri"
         RepositoryArn:
           Fn::ImportValue: !Sub "${SharedExportPrefix}-ecr-${AppName}-arn"
-        GeminiSecretArn: !GetAtt StorageStack.Outputs.GeminiSecretArn
+        GeminiSecretArn: !GetAtt SecretsStack.Outputs.GeminiSecretArn
         ImageBucketName:
           Fn::ImportValue: !Sub "${SharedExportPrefix}-artifactsbucketname"
         ImageBucketArn:
@@ -115,7 +115,7 @@ Resources:
 
 Outputs:
   GeminiSecretArn:
-    Value: !GetAtt StorageStack.Outputs.GeminiSecretArn
+    Value: !GetAtt SecretsStack.Outputs.GeminiSecretArn
   RuntimeArn:
     Value: !GetAtt RuntimeStack.Outputs.RuntimeArn
   GatewayTargetName:

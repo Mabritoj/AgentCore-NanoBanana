@@ -22,7 +22,7 @@
         "cloudformation:UntagResource"
       ],
       "Resource": [
-        "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/agentcore-nanobanana-StorageStack-*/*",
+        "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/agentcore-nanobanana-SecretsStack-*/*",
         "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/agentcore-nanobanana-RuntimeStack-*/*",
         "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/agentcore-nanobanana-AgentCoreTargetStack-*/*"
       ]

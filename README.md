@@ -48,7 +48,7 @@ agentcore/                 # the app
   template.yaml            # root stack: SAM transform + AWS::CloudFormation::Stack declarations only
   samconfig.toml.example   # for deploying by hand; the pipeline passes its own settings
   infrastructure/
-    storage.yaml           # StorageStack  - Gemini API key secret
+    secrets.yaml           # SecretsStack  - Gemini API key secret
     runtime.yaml           # RuntimeStack  - runtime execution role + AWS::BedrockAgentCore::Runtime
     agentcore-target.yaml  # AgentCoreTargetStack - gateway target + runtime invoke permissions
   containers/nanobanana/   # the MCP server container: Dockerfile, app/, tests/, requirements*.txt (Python)
