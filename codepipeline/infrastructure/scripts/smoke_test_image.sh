@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts the container and checks that the MCP server answers and lists both tools. Needs no AWS or Gemini access.
+# Starts the container and checks that the MCP server answers and lists its tools. Needs no AWS or Gemini access.
 # Usage: smoke_test_image.sh <image>
 set -euo pipefail
 
@@ -15,10 +15,10 @@ for _ in $(seq 1 60); do
       -H 'Accept: application/json, text/event-stream' \
       -H 'MCP-Protocol-Version: 2025-06-18' \
       -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')"
-    for tool in generate_image edit_image; do
+    for tool in generate_image edit_image get_image_link; do
       grep -q "\"$tool\"" <<<"$TOOLS" || { echo "!! $tool missing from tools/list: $TOOLS" >&2; exit 1; }
     done
-    echo "Image OK: server is up and lists generate_image and edit_image"
+    echo "Image OK: server is up and lists its tools"
     exit 0
   fi
   sleep 2

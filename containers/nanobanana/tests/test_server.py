@@ -1,30 +1,37 @@
 import base64
+import io
 import json
 import socket
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
 import uvicorn
+from botocore.credentials import Credentials, RefreshableCredentials
+from botocore.exceptions import ClientError
 from mcp import Client
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
 
 
 requested_paths: list[str] = []
+request_bodies: list[dict] = []
+gemini_image = {0: PNG}  # what the fake Gemini returns
 
 
 def _fake_gemini(request: httpx.Request) -> httpx.Response:
     requested_paths.append(request.url.path)
     assert request.headers["x-goog-api-key"] == "test-key"
     body = json.loads(request.content)
+    request_bodies.append(body)
     cfg = body["generationConfig"]
     assert cfg["responseModalities"] == ["TEXT", "IMAGE"]
     return httpx.Response(200, json={"candidates": [{"content": {"parts": [
         {"text": "here you go"},
-        {"inlineData": {"mimeType": "image/png", "data": base64.b64encode(PNG).decode()}},
-    ]}}], "_echo": body})
+        {"inlineData": {"mimeType": "image/png", "data": base64.b64encode(gemini_image[0]).decode()}},
+    ]}}]})
 
 
 @pytest.fixture(scope="module")
@@ -65,7 +72,7 @@ async def _call(url, tool, args):
 @pytest.mark.asyncio
 async def test_generate_image_returns_image(server):
     tools, res = await _call(server, "generate_image", {"prompt": "a banana", "aspect_ratio": "16:9"})
-    assert tools == {"generate_image", "edit_image"}
+    assert tools == {"generate_image", "edit_image", "get_image_link"}
     assert not res.is_error
     img = next(c for c in res.content if c.type == "image")
     assert base64.b64decode(img.data) == PNG
@@ -122,3 +129,141 @@ async def test_negotiates_2026_07_28(server):
     # AgentCore Gateway's MCP Tasks support and stateless progress depend on this protocol version.
     async with Client(f"{server}/mcp") as c:
         assert c.protocol_version == "2026-07-28"
+
+
+class FakeS3:
+    def __init__(self):
+        self.objects: dict[str, bytes] = {}
+
+    def _get(self, key, operation):
+        if key not in self.objects:  # S3's answer when the role has no s3:ListBucket
+            raise ClientError({"Error": {"Code": "403"}, "ResponseMetadata": {"HTTPStatusCode": 403}}, operation)
+        return self.objects[key]
+
+    def put_object(self, Bucket, Key, Body, ContentType):
+        self.objects[Key] = Body
+
+    def get_object(self, Bucket, Key):
+        return {"Body": io.BytesIO(self._get(Key, "GetObject"))}
+
+    def head_object(self, Bucket, Key):
+        self._get(Key, "HeadObject")
+
+    def generate_presigned_url(self, operation, Params, ExpiresIn):
+        return f"https://{Params['Bucket']}.example/{Params['Key']}?signed"
+
+
+@pytest.fixture
+def s3(server, monkeypatch):
+    from app import server as srv
+
+    fake = FakeS3()
+    monkeypatch.setattr(srv, "IMAGE_BUCKET", "bucket")
+    monkeypatch.setattr(srv, "IMAGE_PREFIX", "nanobanana/prd/images/")
+    monkeypatch.setattr(srv, "DEFAULT_DELIVERY", "both")
+    monkeypatch.setattr(srv, "_s3", lambda: fake)
+    monkeypatch.setattr(srv, "_aws", lambda: type("Session", (), {"get_credentials": lambda self: None})())
+    return fake
+
+
+def _texts(res):
+    return "\n".join(c.text for c in res.content if c.type == "text")
+
+
+def _image_id(res):
+    return next(c.text for c in res.content if c.type == "text" and c.text.startswith("Image ID: "))[10:]
+
+
+@pytest.mark.asyncio
+async def test_result_has_id_link_and_image(server, s3):
+    _, res = await _call(server, "generate_image", {"prompt": "x"})
+    assert not res.is_error
+    assert s3.objects == {"nanobanana/prd/images/" + _image_id(res): PNG}
+    assert f"https://bucket.example/nanobanana/prd/images/{_image_id(res)}?signed" in _texts(res)
+    assert any(c.type == "image" for c in res.content)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("delivery", ["both", "inline"])
+@pytest.mark.parametrize(("extra_bytes", "is_inline"), [(0, True), (1, False)])
+async def test_result_stays_under_gateway_limit(server, s3, monkeypatch, delivery, extra_bytes, is_inline):
+    from app import server as srv
+
+    monkeypatch.setitem(gemini_image, 0, PNG.ljust(srv.MAX_INLINE_BYTES + extra_bytes, b"0"))
+    _, res = await _call(server, "generate_image", {"prompt": "x", "delivery": delivery})
+    assert not res.is_error
+    assert any(c.type == "image" for c in res.content) == is_inline
+    assert len(res.model_dump_json(by_alias=True)) < 6_000_000
+    if not is_inline:
+        assert "too large" in _texts(res) and "?signed" in _texts(res)
+
+
+@pytest.mark.asyncio
+async def test_edit_by_image_id(server, s3):
+    _, made = await _call(server, "generate_image", {"prompt": "x"})
+    _, res = await _call(server, "edit_image", {"prompt": "blue", "image_ids": [_image_id(made)]})
+    assert not res.is_error
+    parts = request_bodies[-1]["contents"][0]["parts"]
+    assert parts[1]["inline_data"] == {"mime_type": "image/png", "data": base64.b64encode(PNG).decode()}
+    assert _image_id(res) != _image_id(made)
+
+
+@pytest.mark.asyncio
+async def test_edit_needs_an_image(server, s3):
+    _, res = await _call(server, "edit_image", {"prompt": "x"})
+    assert res.is_error
+
+
+@pytest.mark.asyncio
+async def test_edit_rejects_large_base64(server, s3, monkeypatch):
+    from app import server as srv
+
+    monkeypatch.setattr(srv, "MAX_INLINE_BYTES", len(PNG))
+    images = [base64.b64encode(PNG).decode()]
+    _, res = await _call(server, "edit_image", {"prompt": "x", "images_base64": images})
+    assert not res.is_error
+    _, res = await _call(server, "edit_image", {"prompt": "x", "images_base64": images * 2})
+    assert res.is_error
+
+
+@pytest.mark.asyncio
+async def test_get_image_link(server, s3):
+    _, made = await _call(server, "generate_image", {"prompt": "x"})
+    _, res = await _call(server, "get_image_link", {"image_id": _image_id(made)})
+    assert not res.is_error
+    assert _image_id(made) + "?signed" in _texts(res)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("image_id", [
+    "2026/01/01/" + "0" * 32 + ".png",  # well-formed, but not stored
+    "../../../other-app/secret.png",
+    "2026/01/01/" + "0" * 32 + ".png/../x",
+])
+@pytest.mark.parametrize(("tool", "arg"), [("get_image_link", "image_id"), ("edit_image", "image_ids")])
+async def test_unknown_or_malformed_image_id(server, s3, tool, arg, image_id):
+    s3.objects["other-app/secret.png"] = PNG
+    args = {arg: image_id} if tool == "get_image_link" else {"prompt": "x", arg: [image_id]}
+    _, res = await _call(server, tool, args)
+    assert res.is_error
+    assert "not found" in _texts(res) or "not a valid image ID" in _texts(res)
+
+
+@pytest.mark.asyncio
+async def test_4k_not_offered(server):
+    _, res = await _call(server, "generate_image", {"prompt": "x", "resolution": "4K"})
+    assert res.is_error
+
+
+def test_link_expiry_is_capped_by_credentials(server):
+    from app import server as srv
+
+    now = datetime.now(timezone.utc)
+    full = now + timedelta(seconds=srv.URL_TTL_SECONDS)
+
+    def temporary(minutes):
+        return RefreshableCredentials("a", "s", "t", now + timedelta(minutes=minutes), lambda: None, "test")
+
+    assert srv._link_expiry(temporary(20), now) == now + timedelta(minutes=20)
+    assert srv._link_expiry(temporary(600), now) == full
+    assert srv._link_expiry(Credentials("a", "s"), now) == full

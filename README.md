@@ -12,12 +12,18 @@ Claude / Cursor ──MCP──▶ AgentCore Gateway ──MCP (IAM)──▶ Ag
 
 | Tool | Purpose |
 |---|---|
-| `generate_image` | Text → image. Args: `prompt`, `model` (`flash` default, `pro`, `flash-lite`, `nano-banana-3`), `aspect_ratio`, `resolution` (`512`/`1K`/`2K`/`4K`), `delivery` |
-| `edit_image` | Edit/combine images. Same args plus `images_base64` (PNG/JPEG/WEBP, ≤10, ≤7 MB each) |
+| `generate_image` | Text → image. Args: `prompt`, `model` (`flash` default, `pro`, `flash-lite`, `nano-banana-3`), `aspect_ratio`, `resolution` (`512`/`1K`/`2K`, 1K when omitted), `delivery` |
+| `edit_image` | Edit or combine up to 10 images. Same args plus `image_ids` (images made earlier) and/or `images_base64` (other PNG/JPEG/WEBP images, 4 MB in total) |
+| `get_image_link` | New download link for an image made earlier. Args: `image_id` |
 
-`delivery`: `inline` (MCP image content), `url` (presigned S3 link), or `both`. Default is `both` when the S3
-bucket is configured (as deployed), otherwise `inline`. Images go to the shared ironbear-agentcore artifacts bucket
-under `nanobanana/<env>/images/` and expire with that bucket's rule (7 days by default).
+- **Image ID:** every result has one. Images are kept in the shared ironbear-agentcore artifacts bucket under
+  `nanobanana/<env>/images/` and expire with that bucket's rule (7 days by default). An ID works until then.
+- **`delivery`:** `inline` (image in the result), `url` (presigned S3 link) or `both` (default). An image over 4 MB is
+  returned as a link only, because AgentCore Gateway caps a tool call at 6 MB and base64 adds a third.
+- **Links** work for anyone who has them, for up to an hour (`IMAGE_URL_TTL_SECONDS`). They stop earlier if the runtime
+  role's temporary credentials that signed them expire first; the result gives the actual time.
+
+Without a bucket (local development) only `inline` works, and there are no image IDs or links.
 
 ### Models
 
@@ -25,10 +31,12 @@ Each `model` option maps to a Gemini model ID set by a template parameter:
 
 | Option | Parameter | Default ID | Resolutions |
 |---|---|---|---|
-| `flash` (default) | `ModelFlash` | `gemini-3.1-flash-image` | 512, 1K, 2K, 4K |
+| `flash` (default) | `ModelFlash` | `gemini-3.1-flash-image` | 512, 1K, 2K |
 | `flash-lite` | `ModelFlashLite` | `gemini-3.1-flash-lite-image` | 1K |
-| `pro` | `ModelPro` | `gemini-3-pro-image` | 1K, 2K, 4K |
-| `nano-banana-3` | `ModelNanoBanana3` | `gemini-nano-banana-3` | 1K, 2K, 4K (its 8K output is not exposed) |
+| `pro` | `ModelPro` | `gemini-3-pro-image` | 1K, 2K |
+| `nano-banana-3` | `ModelNanoBanana3` | `gemini-nano-banana-3` | 1K, 2K |
+
+`flash`, `pro` and `nano-banana-3` can also produce 4K or more, which the tools don't offer.
 
 To change an ID, set the parameter in `codepipeline/samconfig.toml`, redeploy the pipeline stack, then release the
 pipeline. Changing a default in `template.yaml` has no effect on a stack that already exists.
@@ -92,7 +100,7 @@ the default is `false` so another environment cannot land on the one (production
   allow the gateway role (imported from `ironbear-agentcore-gatewayrolearn`) to call
   `bedrock-agentcore:InvokeAgentRuntime`. AgentCore checks both. The gateway repo is not modified; its role's
   permissions boundary already allows runtime targets.
-- **Tool names:** `nanobanana___generate_image` and `nanobanana___edit_image` (target name + three underscores).
+- **Tool names:** `nanobanana___generate_image`, `nanobanana___edit_image` and `nanobanana___get_image_link` (target name + three underscores).
 - **Tool list sync:** the target uses `ListingMode: DEFAULT`, so the gateway keeps its own copy of the tool list.
   The pipeline re-synchronizes it after every deploy. If you change the runtime any other way, run
   `aws bedrock-agentcore-control synchronize-gateway-targets --gateway-identifier <gateway id> --target-id-list <GatewayTargetId output>`.
@@ -126,7 +134,4 @@ GEMINI_API_KEY=... .venv/bin/python -m app.server # serves http://localhost:8000
   role can write X-Ray traces and `bedrock-agentcore` metrics. Traces only appear in the AgentCore Observability
   views once CloudWatch Transaction Search is enabled for the account (one-time, in the CloudWatch console under
   Application Signals > Transaction Search).
-- Presigned URLs are signed with the runtime role's temporary credentials, so they may expire earlier than
-  `IMAGE_URL_TTL_SECONDS` (credential lifetime caps them).
-- Large inline images inflate MCP responses; prefer `delivery=url` for 2K/4K output.
 - Generated images carry Google's SynthID watermark.

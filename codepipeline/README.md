@@ -12,7 +12,7 @@ Source (GitHub) -> Verify -> Approve -> Deploy
 - **Verify** runs `sam validate --lint`, `cfn-lint` on the nested templates and the server's `pytest` suite.
 - **Approve** is automatic by default; set `EnableManualApproval=true` for a manual gate.
 - **Build_Image** builds on an arm64 host (AgentCore Runtime only runs linux/arm64), starts the container,
-  checks that it lists both tools, and only then pushes it.
+  checks that it lists its tools, and only then pushes it.
 - **Deploy_Runtime** runs `sam deploy` with `--role-arn <CfnDeployRoleArn>`, so CloudFormation (not the CodeBuild
   role) creates the resources. It then has the gateway re-read the tool list (`sync_gateway_target.py`) and fails
   if the gateway can't.
