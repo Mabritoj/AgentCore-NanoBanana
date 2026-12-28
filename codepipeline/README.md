@@ -6,7 +6,7 @@ CodePipeline (V2) that tests, builds and deploys the Nano Banana MCP server. It 
 ```
 Source (GitHub) -> Verify -> Approve -> Deploy
                                           1. Build_Image     arm64 image -> ECR, tagged with the commit ID
-                                          2. Deploy_Runtime  sam build + sam deploy of template.yaml, then tool sync
+                                          2. Deploy_Runtime  sam build + sam deploy of agentcore/template.yaml, then tool sync
 ```
 
 - **Verify** runs `sam validate --lint`, `cfn-lint` on the nested templates and the server's `pytest` suite.
@@ -17,7 +17,7 @@ Source (GitHub) -> Verify -> Approve -> Deploy
   role) creates the resources. It then has the gateway re-read the tool list (`sync_gateway_target.py`) and fails
   if the gateway can't.
 
-The root `samconfig.toml` is gitignored, so the pipeline passes every `sam deploy` setting explicitly. It always
+`agentcore/samconfig.toml` is gitignored, so the pipeline passes every `sam deploy` setting explicitly. It always
 deploys `Environment=prd` with `RegisterWithGateway=true`.
 
 ## Prerequisites
@@ -76,13 +76,13 @@ aws logs tail /aws/codebuild/agentcore-nanobanana --follow --region us-east-1
 
 ## Day-2 operations
 
-- Change pipeline stages, compute or IAM by editing `template.yaml` and re-running `sam deploy`.
+- Change pipeline stages, compute or IAM by editing `codepipeline/template.yaml` and re-running `sam deploy`.
 - Change a **model ID or session timeout** through this stack's `Model*`, `IdleSessionTimeoutSeconds` and
   `MaxSessionLifetimeSeconds` parameters: redeploy it, then run the pipeline.
-- Files under `infrastructure/` need no redeploy: CodeBuild reads them from the source artifact at run time.
+- Files under `codepipeline/infrastructure/` need no redeploy: CodeBuild reads them from the source artifact at run time.
 - Pause automatic deploys by redeploying with `SourceDetectChanges=false`.
 - **Roll back** by reverting the commit. The ECR repository keeps the last 10 images.
-- A **new nested stack** in the root `template.yaml` must be added in four places: `CodeBuildDeployRole` in
+- A **new nested stack** in `agentcore/template.yaml` must be added in four places: `CodeBuildDeployRole` in
   `codepipeline/template.yaml`, and `app-trust-policy.json`, `app-policy.json` and
   `codepipeline-boundary-policy.json` in `iam/`.
 - If a deploy fails on a permission, the stack event names the action. See `iam/README.md` for where it belongs.

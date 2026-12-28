@@ -1,8 +1,8 @@
 version: 0.2
 
-# Deploys template.yaml (Gemini key secret, AgentCore Runtime, gateway target). The root samconfig.toml is
-# gitignored, so every sam deploy setting is passed explicitly from the CodeBuild project's environment
-# variables, which come from the pipeline stack's parameters.
+# Deploys agentcore/template.yaml (Gemini key secret, AgentCore Runtime, gateway target).
+# agentcore/samconfig.toml is gitignored, so every sam deploy setting is passed explicitly from the CodeBuild
+# project's environment variables, which come from the pipeline stack's parameters.
 
 env:
   shell: bash
@@ -21,7 +21,7 @@ phases:
     commands:
       - |
         set -euo pipefail
-        cd "$CODEBUILD_SRC_DIR"
+        cd "$CODEBUILD_SRC_DIR/agentcore"
         REGION="${AWS_REGION:-$AWS_DEFAULT_REGION}"
 
         # Pass every parameter: for one left out, sam deploy keeps the stack's previous value, so a changed
@@ -51,4 +51,4 @@ phases:
             "IdleSessionTimeoutSeconds=$IDLE_SESSION_TIMEOUT_SECONDS" \
             "MaxSessionLifetimeSeconds=$MAX_SESSION_LIFETIME_SECONDS"
 
-        python codepipeline/infrastructure/scripts/sync_gateway_target.py "$STACK_NAME" "$REGION"
+        python "$CODEBUILD_SRC_DIR/codepipeline/infrastructure/scripts/sync_gateway_target.py" "$STACK_NAME" "$REGION"

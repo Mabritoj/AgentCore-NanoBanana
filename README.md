@@ -39,19 +39,20 @@ Each `model` option maps to a Gemini model ID set by a template parameter:
 `flash`, `pro` and `nano-banana-3` can also produce 4K or more, which the tools don't offer.
 
 To change an ID, set the parameter in `codepipeline/samconfig.toml`, redeploy the pipeline stack, then release the
-pipeline. Changing a default in `template.yaml` has no effect on a stack that already exists.
+pipeline. Changing a default in `agentcore/template.yaml` has no effect on a stack that already exists.
 
 ## Layout (follows the AWS SAM conventions)
 
 ```
-template.yaml            # root stack: SAM transform + AWS::CloudFormation::Stack declarations only
-samconfig.toml.example   # for deploying by hand; the pipeline passes its own settings
-infrastructure/
-  storage.yaml           # StorageStack  - Gemini API key secret
-  runtime.yaml           # RuntimeStack  - runtime execution role + AWS::BedrockAgentCore::Runtime
-  agentcore-target.yaml  # AgentCoreTargetStack - gateway target + runtime invoke permissions
-containers/nanobanana/   # the MCP server container: Dockerfile, app/, tests/, requirements*.txt (Python)
-codepipeline/            # the pipeline: SAM template, buildspecs, hand-created IAM policies, setup runbook
+agentcore/                 # the app
+  template.yaml            # root stack: SAM transform + AWS::CloudFormation::Stack declarations only
+  samconfig.toml.example   # for deploying by hand; the pipeline passes its own settings
+  infrastructure/
+    storage.yaml           # StorageStack  - Gemini API key secret
+    runtime.yaml           # RuntimeStack  - runtime execution role + AWS::BedrockAgentCore::Runtime
+    agentcore-target.yaml  # AgentCoreTargetStack - gateway target + runtime invoke permissions
+  containers/nanobanana/   # the MCP server container: Dockerfile, app/, tests/, requirements*.txt (Python)
+codepipeline/              # the pipeline: SAM template, buildspecs, hand-created IAM policies, setup runbook
 ```
 
 Values reach nested stacks only through the root (`Parameters:` on each `AWS::CloudFormation::Stack`; sibling
@@ -80,17 +81,18 @@ A push to the pipeline's branch tests the server, builds and pushes the arm64 im
 once with [`codepipeline/README.md`](codepipeline/README.md), which also covers setting the Gemini API key.
 
 The image has to exist before the stack deploys, which is why the stack takes an `ImageTag`: the pipeline pushes the
-image tagged with the commit ID, then deploys with that tag. To deploy by hand, copy `samconfig.toml.example` to
-`samconfig.toml`, set `ImageTag` to a tag already in ECR, and run:
+image tagged with the commit ID, then deploys with that tag. To deploy by hand, copy
+`agentcore/samconfig.toml.example` to `agentcore/samconfig.toml`, set `ImageTag` to a tag already in ECR, and run:
 
 ```bash
+cd agentcore
 sam build
 sam deploy --config-env prd
 ```
 
 ## Add to the Gateway
 
-`infrastructure/agentcore-target.yaml` registers the runtime on a shared AgentCore Gateway (see the
+`agentcore/infrastructure/agentcore-target.yaml` registers the runtime on a shared AgentCore Gateway (see the
 `agentcore-consumer` skill for the contract). It is created only when `RegisterWithGateway=true`: `prd` sets it;
 the default is `false` so another environment cannot land on the one (production) gateway.
 
@@ -116,7 +118,7 @@ redeploy with the same name will conflict.
 ## Local development
 
 ```bash
-cd containers/nanobanana
+cd agentcore/containers/nanobanana
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest                        # mocked Gemini, real MCP client over HTTP
 GEMINI_API_KEY=... .venv/bin/python -m app.server # serves http://localhost:8000/mcp

@@ -7,7 +7,7 @@ These roles are separate from the gateway's, so a deploy here can't change the g
 
 | Role | Deploys | Policies to attach |
 | --- | --- | --- |
-| `agentcore-nanobanana-cfn-deployment` | `template.yaml`: Gemini key secret, runtime, gateway target | `agentcore-nanobanana-app-policy`, `agentcore-nanobanana-runtime-role-policy` |
+| `agentcore-nanobanana-cfn-deployment` | `agentcore/template.yaml`: Gemini key secret, runtime, gateway target | `agentcore-nanobanana-app-policy`, `agentcore-nanobanana-runtime-role-policy` |
 | `agentcore-nanobanana-codepipeline-cfn-deployment` | `codepipeline/template.yaml`: the pipeline | `agentcore-nanobanana-codepipeline-policy`, `agentcore-nanobanana-codepipeline-role-policy` |
 
 | File | Covers |
@@ -83,7 +83,7 @@ Create the user's access key in the console (**IAM > Users > Security credential
 | --- | --- | --- |
 | `codepipeline/samconfig.toml` | `role_arn` | `agentcore-nanobanana-codepipeline-cfn-deployment` |
 | `codepipeline/samconfig.toml` | `CfnDeployRoleArn` | `agentcore-nanobanana-cfn-deployment` |
-| `samconfig.toml` (repo root, manual deploys) | `role_arn` | `agentcore-nanobanana-cfn-deployment` |
+| `agentcore/samconfig.toml` (manual deploys) | `role_arn` | `agentcore-nanobanana-cfn-deployment` |
 
 To change a policy later, edit the file, render it again and publish a new version. IAM keeps at most five versions.
 

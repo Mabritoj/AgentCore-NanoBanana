@@ -18,7 +18,7 @@ phases:
         set -euo pipefail
         REGION="${AWS_REGION:-$AWS_DEFAULT_REGION}"
         IMAGE="$REPOSITORY_URI:$IMAGE_TAG"
-        docker build --platform linux/arm64 -t "$IMAGE" "$CODEBUILD_SRC_DIR/containers/nanobanana"
+        docker build --platform linux/arm64 -t "$IMAGE" "$CODEBUILD_SRC_DIR/agentcore/containers/nanobanana"
         bash "$CODEBUILD_SRC_DIR/codepipeline/infrastructure/scripts/smoke_test_image.sh" "$IMAGE"
         aws ecr get-login-password --region "$REGION" \
           | docker login --username AWS --password-stdin "${REPOSITORY_URI%%/*}"

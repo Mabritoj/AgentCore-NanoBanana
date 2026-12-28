@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   CodePipeline and CodeBuild projects (verify, build image, deploy) for the agentcore-nanobanana stack
-  (template.yaml in the repo root). The pipeline tests the MCP server, builds and pushes its arm64 container
+  (agentcore/template.yaml). The pipeline tests the MCP server, builds and pushes its arm64 container
   image, then deploys the stack and its nested StorageStack, RuntimeStack and AgentCoreTargetStack. Deploy
   with codepipeline/samconfig.toml (see samconfig.toml.example)
 
@@ -27,7 +27,7 @@ Parameters:
     Default: agentcore-nanobanana
     Description: >-
       CloudFormation stack name of the app stack, matching stack_name in
-      the root samconfig.toml. Deploy permissions are scoped to this exact stack and
+      agentcore/samconfig.toml. Deploy permissions are scoped to this exact stack and
       its nested stacks, never a prefix wildcard. The policies in iam/ name it literally,
       so keep the default unless you change them too.
   AppName:
@@ -302,7 +302,7 @@ Resources:
                   # Nested stacks are named {parent}-{logicalId}-{random}. Listing the logical IDs
                   # (rather than a bare ${StackName}-* prefix) keeps this role away from sibling
                   # stacks that share the prefix, such as this pipeline's own stack. A new nested
-                  # stack in template.yaml must be added here and in iam/ (see iam/README.md).
+                  # stack in agentcore/template.yaml must be added here and in iam/ (see iam/README.md).
                   - !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${StackName}-StorageStack-*/*"
                   - !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${StackName}-RuntimeStack-*/*"
                   - !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${StackName}-AgentCoreTargetStack-*/*"
