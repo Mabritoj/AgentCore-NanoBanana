@@ -24,6 +24,8 @@ phases:
         cd "$CODEBUILD_SRC_DIR"
         REGION="${AWS_REGION:-$AWS_DEFAULT_REGION}"
 
+        # Pass every parameter: for one left out, sam deploy keeps the stack's previous value, so a changed
+        # template default would have no effect.
         # The pipeline is the prd deployment: iam/ names the prd resources literally.
         sam build
         sam deploy \
@@ -41,6 +43,12 @@ phases:
             "Environment=prd" \
             "ImageTag=$IMAGE_TAG" \
             "SharedExportPrefix=$SHARED_EXPORT_PREFIX" \
-            "RegisterWithGateway=true"
+            "RegisterWithGateway=true" \
+            "ModelFlash=$MODEL_FLASH" \
+            "ModelFlashLite=$MODEL_FLASH_LITE" \
+            "ModelPro=$MODEL_PRO" \
+            "ModelNanoBanana3=$MODEL_NANO_BANANA_3" \
+            "IdleSessionTimeoutSeconds=$IDLE_SESSION_TIMEOUT_SECONDS" \
+            "MaxSessionLifetimeSeconds=$MAX_SESSION_LIFETIME_SECONDS"
 
         python codepipeline/infrastructure/scripts/sync_gateway_target.py "$STACK_NAME" "$REGION"

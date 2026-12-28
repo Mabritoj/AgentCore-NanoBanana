@@ -77,6 +77,8 @@ aws logs tail /aws/codebuild/agentcore-nanobanana --follow --region us-east-1
 ## Day-2 operations
 
 - Change pipeline stages, compute or IAM by editing `template.yaml` and re-running `sam deploy`.
+- Change a **model ID or session timeout** through this stack's `Model*`, `IdleSessionTimeoutSeconds` and
+  `MaxSessionLifetimeSeconds` parameters: redeploy it, then run the pipeline.
 - Files under `infrastructure/` need no redeploy: CodeBuild reads them from the source artifact at run time.
 - Pause automatic deploys by redeploying with `SourceDetectChanges=false`.
 - **Roll back** by reverting the commit. The ECR repository keeps the last 10 images.

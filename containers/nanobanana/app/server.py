@@ -38,7 +38,7 @@ mcp = MCPServer("nanobanana")
 HTTP_OPTIONS = {"host": "0.0.0.0", "stateless_http": True, "json_response": True}
 
 Delivery = Literal["inline", "url", "both"]
-ModelName = Literal["flash", "flash-lite", "pro", "legacy"]
+ModelName = Literal["flash", "flash-lite", "pro", "nano-banana-3"]
 AspectRatio = Literal[
     "1:1", "1:4", "1:8", "2:3", "3:2", "3:4", "4:1", "4:3", "4:5", "5:4", "8:1", "9:16", "16:9", "21:9"
 ]
@@ -103,9 +103,9 @@ async def _run(
 @mcp.tool()
 async def generate_image(
     prompt: Annotated[str, Field(description="Detailed description of the image to create", min_length=1, max_length=8000)],
-    model: Annotated[ModelName, Field(description="flash (default, general), pro (best text rendering/adherence), flash-lite (fast/cheap, 1K only), legacy")] = "flash",
+    model: Annotated[ModelName, Field(description="flash (default, general), nano-banana-3 (newest), pro (best text rendering/adherence), flash-lite (fast/cheap, 1K only)")] = "flash",
     aspect_ratio: Annotated[AspectRatio | None, Field(description="e.g. 16:9, 1:1, 9:16")] = None,
-    resolution: Annotated[Resolution | None, Field(description="512, 1K, 2K or 4K (availability varies by model)")] = None,
+    resolution: Annotated[Resolution | None, Field(description="1K, 2K, 4K, or 512 (flash only). flash-lite only supports 1K")] = None,
     delivery: Annotated[Delivery | None, Field(description="inline = image bytes in the MCP result; url = presigned S3 link; both")] = None,
 ) -> list:
     """Generate an image from a text prompt with Google Nano Banana (Gemini image models)."""

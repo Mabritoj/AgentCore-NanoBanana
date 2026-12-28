@@ -7,12 +7,13 @@ import httpx
 
 API_BASE = os.environ.get("GEMINI_API_BASE", "https://generativelanguage.googleapis.com/v1beta")
 
-# Friendly aliases exposed to MCP clients -> Gemini model IDs.
+# Friendly aliases exposed to MCP clients -> Gemini model IDs. When deployed, the IDs come from the template's
+# Model* parameters; the values here are the local defaults.
 MODELS = {
-    "flash-lite": "gemini-3.1-flash-lite-image",
-    "flash": "gemini-3.1-flash-image",
-    "pro": "gemini-3-pro-image",
-    "legacy": "gemini-2.5-flash-image",
+    "flash": os.environ.get("GEMINI_MODEL_FLASH", "gemini-3.1-flash-image"),
+    "flash-lite": os.environ.get("GEMINI_MODEL_FLASH_LITE", "gemini-3.1-flash-lite-image"),
+    "pro": os.environ.get("GEMINI_MODEL_PRO", "gemini-3-pro-image"),
+    "nano-banana-3": os.environ.get("GEMINI_MODEL_NANO_BANANA_3", "gemini-nano-banana-3"),
 }
 
 ASPECT_RATIOS = {

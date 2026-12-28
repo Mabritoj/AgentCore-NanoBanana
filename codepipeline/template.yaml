@@ -42,6 +42,30 @@ Parameters:
     Description: >-
       Export prefix of the shared ironbear-agentcore stack (ECR repository, artifacts bucket, gateway).
       That stack must be deployed before this one.
+  ModelFlash:
+    Type: String
+    Default: gemini-3.1-flash-image
+    Description: ModelFlash parameter of the app stack.
+  ModelFlashLite:
+    Type: String
+    Default: gemini-3.1-flash-lite-image
+    Description: ModelFlashLite parameter of the app stack.
+  ModelPro:
+    Type: String
+    Default: gemini-3-pro-image
+    Description: ModelPro parameter of the app stack.
+  ModelNanoBanana3:
+    Type: String
+    Default: gemini-nano-banana-3
+    Description: ModelNanoBanana3 parameter of the app stack.
+  IdleSessionTimeoutSeconds:
+    Type: Number
+    Default: 300
+    Description: IdleSessionTimeoutSeconds parameter of the app stack.
+  MaxSessionLifetimeSeconds:
+    Type: Number
+    Default: 3600
+    Description: MaxSessionLifetimeSeconds parameter of the app stack.
   GitHubBranch:
     Type: String
     Description: >-
@@ -415,6 +439,18 @@ Resources:
             Value: !Ref AppName
           - Name: SHARED_EXPORT_PREFIX
             Value: !Ref SharedExportPrefix
+          - Name: MODEL_FLASH
+            Value: !Ref ModelFlash
+          - Name: MODEL_FLASH_LITE
+            Value: !Ref ModelFlashLite
+          - Name: MODEL_PRO
+            Value: !Ref ModelPro
+          - Name: MODEL_NANO_BANANA_3
+            Value: !Ref ModelNanoBanana3
+          - Name: IDLE_SESSION_TIMEOUT_SECONDS
+            Value: !Ref IdleSessionTimeoutSeconds
+          - Name: MAX_SESSION_LIFETIME_SECONDS
+            Value: !Ref MaxSessionLifetimeSeconds
           # IMAGE_TAG (the commit ID) is set per run by the pipeline action
       Source:
         Type: CODEPIPELINE

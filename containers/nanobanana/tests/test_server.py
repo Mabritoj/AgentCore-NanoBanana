@@ -12,7 +12,11 @@ from mcp import Client
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
 
 
+requested_paths: list[str] = []
+
+
 def _fake_gemini(request: httpx.Request) -> httpx.Response:
+    requested_paths.append(request.url.path)
     assert request.headers["x-goog-api-key"] == "test-key"
     body = json.loads(request.content)
     cfg = body["generationConfig"]
@@ -28,6 +32,7 @@ def server():
     # The streamable HTTP session manager can only be started once per process, so one server per module.
     monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("GEMINI_MODEL_PRO", "pro-from-template")  # as set by the ModelPro parameter
     from app import gemini, server as srv
 
     transport = httpx.MockTransport(_fake_gemini)
@@ -65,6 +70,27 @@ async def test_generate_image_returns_image(server):
     img = next(c for c in res.content if c.type == "image")
     assert base64.b64decode(img.data) == PNG
     assert img.mime_type == "image/png"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("args", "model_id"),
+    [
+        ({}, "gemini-3.1-flash-image"),
+        ({"model": "nano-banana-3"}, "gemini-nano-banana-3"),
+        ({"model": "pro"}, "pro-from-template"),
+    ],
+)
+async def test_model_option_selects_model_id(server, args, model_id):
+    _, res = await _call(server, "generate_image", {"prompt": "x", **args})
+    assert not res.is_error
+    assert requested_paths[-1].endswith(f"/models/{model_id}:generateContent")
+
+
+@pytest.mark.asyncio
+async def test_removed_legacy_model_rejected(server):
+    _, res = await _call(server, "generate_image", {"prompt": "x", "model": "legacy"})
+    assert res.is_error
 
 
 @pytest.mark.asyncio

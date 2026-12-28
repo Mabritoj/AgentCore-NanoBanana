@@ -20,5 +20,11 @@ parameter_overrides = [
   "ImageTag=<IMAGE_TAG>",
   "SharedExportPrefix=ironbear-agentcore",
   "RegisterWithGateway=true",
+  "ModelFlash=gemini-3.1-flash-image",
+  "ModelFlashLite=gemini-3.1-flash-lite-image",
+  "ModelPro=gemini-3-pro-image",
+  "ModelNanoBanana3=gemini-nano-banana-3",
+  "IdleSessionTimeoutSeconds=300",
+  "MaxSessionLifetimeSeconds=3600",
 ]
 tags = "BACKUP=\"agentcore-nanobanana\""

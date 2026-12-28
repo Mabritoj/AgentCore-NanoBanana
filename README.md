@@ -12,15 +12,26 @@ Claude / Cursor ──MCP──▶ AgentCore Gateway ──MCP (IAM)──▶ Ag
 
 | Tool | Purpose |
 |---|---|
-| `generate_image` | Text → image. Args: `prompt`, `model` (`flash` default, `pro`, `flash-lite`, `legacy`), `aspect_ratio`, `resolution` (`512`/`1K`/`2K`/`4K`), `delivery` |
+| `generate_image` | Text → image. Args: `prompt`, `model` (`flash` default, `pro`, `flash-lite`, `nano-banana-3`), `aspect_ratio`, `resolution` (`512`/`1K`/`2K`/`4K`), `delivery` |
 | `edit_image` | Edit/combine images. Same args plus `images_base64` (PNG/JPEG/WEBP, ≤10, ≤7 MB each) |
 
 `delivery`: `inline` (MCP image content), `url` (presigned S3 link), or `both`. Default is `both` when the S3
 bucket is configured (as deployed), otherwise `inline`. Images go to the shared ironbear-agentcore artifacts bucket
 under `nanobanana/<env>/images/` and expire with that bucket's rule (7 days by default).
 
-Model aliases map to `gemini-3.1-flash-image`, `gemini-3.1-flash-lite-image`, `gemini-3-pro-image`,
-`gemini-2.5-flash-image` (see `containers/nanobanana/app/gemini.py`). Verify these IDs against your AI Studio account; edit `MODELS` if they differ.
+### Models
+
+Each `model` option maps to a Gemini model ID set by a template parameter:
+
+| Option | Parameter | Default ID | Resolutions |
+|---|---|---|---|
+| `flash` (default) | `ModelFlash` | `gemini-3.1-flash-image` | 512, 1K, 2K, 4K |
+| `flash-lite` | `ModelFlashLite` | `gemini-3.1-flash-lite-image` | 1K |
+| `pro` | `ModelPro` | `gemini-3-pro-image` | 1K, 2K, 4K |
+| `nano-banana-3` | `ModelNanoBanana3` | `gemini-nano-banana-3` | 1K, 2K, 4K (its 8K output is not exposed) |
+
+To change an ID, set the parameter in `codepipeline/samconfig.toml`, redeploy the pipeline stack, then release the
+pipeline. Changing a default in `template.yaml` has no effect on a stack that already exists.
 
 ## Layout (follows the AWS SAM conventions)
 

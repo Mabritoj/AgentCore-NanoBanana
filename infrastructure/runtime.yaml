@@ -16,6 +16,14 @@ Parameters:
     Type: String
   ImageBucketArn:
     Type: String
+  ModelFlash:
+    Type: String
+  ModelFlashLite:
+    Type: String
+  ModelPro:
+    Type: String
+  ModelNanoBanana3:
+    Type: String
   IdleSessionTimeoutSeconds:
     Type: Number
   MaxSessionLifetimeSeconds:
@@ -116,6 +124,11 @@ Resources:
         GEMINI_SECRET_ARN: !Ref GeminiSecretArn
         IMAGE_BUCKET: !Ref ImageBucketName
         IMAGE_PREFIX: !Sub "${AppName}/${Environment}/images/"
+        # Model IDs behind the tools' model options (app/gemini.py)
+        GEMINI_MODEL_FLASH: !Ref ModelFlash
+        GEMINI_MODEL_FLASH_LITE: !Ref ModelFlashLite
+        GEMINI_MODEL_PRO: !Ref ModelPro
+        GEMINI_MODEL_NANO_BANANA_3: !Ref ModelNanoBanana3
 
 Outputs:
   RuntimeArn:

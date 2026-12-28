@@ -33,6 +33,26 @@ Parameters:
     Default: "false"
     Description: Register the runtime as a target on the shared gateway. Only prd sets this; there is one gateway and it is production
 
+  ModelFlash:
+    Type: String
+    Default: gemini-3.1-flash-image
+    AllowedPattern: "^gemini-[a-z0-9.-]+$"
+    Description: Gemini model ID behind the tools' model option flash (the default model)
+  ModelFlashLite:
+    Type: String
+    Default: gemini-3.1-flash-lite-image
+    AllowedPattern: "^gemini-[a-z0-9.-]+$"
+    Description: Gemini model ID behind the tools' model option flash-lite
+  ModelPro:
+    Type: String
+    Default: gemini-3-pro-image
+    AllowedPattern: "^gemini-[a-z0-9.-]+$"
+    Description: Gemini model ID behind the tools' model option pro
+  ModelNanoBanana3:
+    Type: String
+    Default: gemini-nano-banana-3
+    AllowedPattern: "^gemini-[a-z0-9.-]+$"
+    Description: Gemini model ID behind the tools' model option nano-banana-3
   IdleSessionTimeoutSeconds:
     Type: Number
     Default: 300
@@ -75,6 +95,10 @@ Resources:
           Fn::ImportValue: !Sub "${SharedExportPrefix}-artifactsbucketname"
         ImageBucketArn:
           Fn::ImportValue: !Sub "${SharedExportPrefix}-artifactsbucketarn"
+        ModelFlash: !Ref ModelFlash
+        ModelFlashLite: !Ref ModelFlashLite
+        ModelPro: !Ref ModelPro
+        ModelNanoBanana3: !Ref ModelNanoBanana3
         IdleSessionTimeoutSeconds: !Ref IdleSessionTimeoutSeconds
         MaxSessionLifetimeSeconds: !Ref MaxSessionLifetimeSeconds
 
