@@ -13,11 +13,12 @@ Parameters:
     Type: String
 
 Resources:
-  # The gateway signs its calls to the runtime with its own role (SigV4), so the runtime must allow that role.
+  # The gateway signs its calls to the runtime with its own role (SigV4). AgentCore checks the runtime and the
+  # endpoint separately and both must allow the caller, so each one gets its own policy.
   RuntimeInvokePolicy:
     Type: AWS::BedrockAgentCore::ResourcePolicy
     Properties:
-      ResourceArn: !Ref RuntimeArn
+      ResourceArn: !Sub "${RuntimeArn}"
       Policy: !Sub
         - |
           {
@@ -28,10 +29,28 @@ Resources:
                 "Effect": "Allow",
                 "Principal": { "AWS": "${GatewayRoleArn}" },
                 "Action": "bedrock-agentcore:InvokeAgentRuntime",
-                "Resource": [
-                  "${RuntimeArn}",
-                  "${RuntimeArn}/runtime-endpoint/*"
-                ]
+                "Resource": "${RuntimeArn}"
+              }
+            ]
+          }
+        - GatewayRoleArn:
+            Fn::ImportValue: !Sub "${GatewayExportPrefix}-gatewayrolearn"
+
+  RuntimeEndpointInvokePolicy:
+    Type: AWS::BedrockAgentCore::ResourcePolicy
+    Properties:
+      ResourceArn: !Sub "${RuntimeArn}/runtime-endpoint/DEFAULT"
+      Policy: !Sub
+        - |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Sid": "AllowGatewayInvoke",
+                "Effect": "Allow",
+                "Principal": { "AWS": "${GatewayRoleArn}" },
+                "Action": "bedrock-agentcore:InvokeAgentRuntime",
+                "Resource": "${RuntimeArn}/runtime-endpoint/DEFAULT"
               }
             ]
           }
@@ -40,7 +59,10 @@ Resources:
 
   GatewayTarget:
     Type: AWS::BedrockAgentCore::GatewayTarget
-    DependsOn: RuntimeInvokePolicy
+    # Creating the target makes the gateway call the runtime to list its tools
+    DependsOn:
+      - RuntimeInvokePolicy
+      - RuntimeEndpointInvokePolicy
     Properties:
       # Agents see tools as <Name>___<tool>, e.g. nanobanana___generate_image
       Name: !Ref AppName
@@ -65,3 +87,5 @@ Outputs:
     Value: !Ref AppName
   GatewayTargetId:
     Value: !GetAtt GatewayTarget.TargetId
+  GatewayId:
+    Value: !Select [1, !Split ["/", !GetAtt GatewayTarget.GatewayArn]]

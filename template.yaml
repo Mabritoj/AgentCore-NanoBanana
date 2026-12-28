@@ -19,8 +19,10 @@ Parameters:
     AllowedValues: [dev, prd]
   ImageTag:
     Type: String
-    Default: ""
-    Description: Container image tag in ECR. Leave empty on the first deploy; the runtime is only created once a tag is supplied (see scripts/deploy.sh)
+    AllowedPattern: "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$"
+    Description: >-
+      Tag of an image that is already in the app's ECR repository. The pipeline (codepipeline/) pushes one
+      tagged with the commit ID, then deploys this stack with it
   SharedExportPrefix:
     Type: String
     Default: ironbear-agentcore
@@ -43,9 +45,7 @@ Parameters:
     Description: Upper bound on one runtime session's lifetime (AgentCore default is 28800)
 
 Conditions:
-  HasImage: !Not [!Equals [!Ref ImageTag, ""]]
-  HasGateway: !Equals [!Ref RegisterWithGateway, "true"]
-  RegisterTarget: !And [!Condition HasImage, !Condition HasGateway]
+  RegisterTarget: !Equals [!Ref RegisterWithGateway, "true"]
 
 Resources:
   StorageStack:
@@ -58,7 +58,6 @@ Resources:
 
   RuntimeStack:
     Type: AWS::CloudFormation::Stack
-    Condition: HasImage
     Properties:
       TemplateURL: infrastructure/runtime.yaml
       Parameters:
@@ -94,12 +93,15 @@ Outputs:
   GeminiSecretArn:
     Value: !GetAtt StorageStack.Outputs.GeminiSecretArn
   RuntimeArn:
-    Condition: HasImage
     Value: !GetAtt RuntimeStack.Outputs.RuntimeArn
   GatewayTargetName:
     Condition: RegisterTarget
     Value: !GetAtt AgentCoreTargetStack.Outputs.GatewayTargetName
   GatewayTargetId:
     Condition: RegisterTarget
-    Description: Used by scripts/deploy.sh to re-synchronize the gateway's tool list after a deploy
+    Description: With GatewayId, used by the pipeline to re-synchronize the gateway's tool list after a deploy
     Value: !GetAtt AgentCoreTargetStack.Outputs.GatewayTargetId
+  GatewayId:
+    Condition: RegisterTarget
+    Value: !GetAtt AgentCoreTargetStack.Outputs.GatewayId
+

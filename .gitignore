@@ -7,3 +7,4 @@ out/
 .aws-sam/
 samconfig.toml.bak
 samconfig.toml
+*.local

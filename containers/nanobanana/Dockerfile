@@ -1,5 +1,7 @@
 # AgentCore Runtime requires linux/arm64 images.
-FROM --platform=linux/arm64 python:3.13-slim
+# The base image comes from ECR Public because CodeBuild's shared IPs often hit Docker Hub's pull limit.
+ARG BASE_IMAGE=public.ecr.aws/docker/library/python:3.13-slim
+FROM --platform=linux/arm64 ${BASE_IMAGE}
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /srv

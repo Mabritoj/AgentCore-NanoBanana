@@ -1,0 +1,103 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ArtifactBucket",
+      "Effect": "Allow",
+      "Action": [
+        "s3:CreateBucket",
+        "s3:ListBucket",
+        "s3:Get*",
+        "s3:ListTagsForResource",
+        "s3:PutBucketVersioning",
+        "s3:PutLifecycleConfiguration",
+        "s3:PutBucketPublicAccessBlock",
+        "s3:PutEncryptionConfiguration",
+        "s3:PutBucketTagging",
+        "s3:TagResource",
+        "s3:UntagResource"
+      ],
+      "Resource": "arn:aws:s3:::agentcore-nanobanana-pipeline-artifacts-<YOUR_ACCOUNT_ID>"
+    },
+    {
+      "Sid": "ReadSamArtifacts",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:GetObjectVersion"
+      ],
+      "Resource": "arn:aws:s3:::<YOUR_SAM_DEPLOYMENTS_BUCKET>/agentcore-nanobanana-pipeline/*"
+    },
+    {
+      "Sid": "BuildLogGroup",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:PutRetentionPolicy",
+        "logs:DeleteRetentionPolicy",
+        "logs:GetDataProtectionPolicy",
+        "logs:ListTagsForResource",
+        "logs:TagResource",
+        "logs:UntagResource"
+      ],
+      "Resource": "arn:aws:logs:us-east-1:<YOUR_ACCOUNT_ID>:log-group:/aws/codebuild/agentcore-nanobanana*"
+    },
+    {
+      "Sid": "DescribeLogGroups",
+      "Effect": "Allow",
+      "Action": [
+        "logs:DescribeLogGroups",
+        "logs:DescribeIndexPolicies",
+        "logs:DescribeResourcePolicies"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "BuildProjects",
+      "Effect": "Allow",
+      "Action": [
+        "codebuild:CreateProject",
+        "codebuild:UpdateProject",
+        "codebuild:DeleteProject",
+        "codebuild:BatchGetProjects"
+      ],
+      "Resource": "arn:aws:codebuild:us-east-1:<YOUR_ACCOUNT_ID>:project/agentcore-nanobanana-*"
+    },
+    {
+      "Sid": "Pipelines",
+      "Effect": "Allow",
+      "Action": [
+        "codepipeline:CreatePipeline",
+        "codepipeline:UpdatePipeline",
+        "codepipeline:DeletePipeline",
+        "codepipeline:GetPipeline",
+        "codepipeline:GetPipelineState",
+        "codepipeline:ListTagsForResource",
+        "codepipeline:TagResource",
+        "codepipeline:UntagResource"
+      ],
+      "Resource": [
+        "arn:aws:codepipeline:us-east-1:<YOUR_ACCOUNT_ID>:agentcore-nanobanana",
+        "arn:aws:codepipeline:us-east-1:<YOUR_ACCOUNT_ID>:agentcore-nanobanana/*"
+      ]
+    },
+    {
+      "Sid": "PassGitHubConnection",
+      "Effect": "Allow",
+      "Action": [
+        "codestar-connections:PassConnection",
+        "codeconnections:PassConnection"
+      ],
+      "Resource": "<CODECONNECTIONS_ARN>"
+    },
+    {
+      "Sid": "ReadSharedExports",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:ListExports",
+        "cloudformation:ListImports"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

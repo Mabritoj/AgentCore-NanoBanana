@@ -26,13 +26,13 @@ Model aliases map to `gemini-3.1-flash-image`, `gemini-3.1-flash-lite-image`, `g
 
 ```
 template.yaml            # root stack: SAM transform + AWS::CloudFormation::Stack declarations only
-samconfig.toml.example   # copy to samconfig.toml (gitignored): [dev] / [prd] stack name, parameter_overrides, BACKUP tag
+samconfig.toml.example   # for deploying by hand; the pipeline passes its own settings
 infrastructure/
   storage.yaml           # StorageStack  - Gemini API key secret
   runtime.yaml           # RuntimeStack  - runtime execution role + AWS::BedrockAgentCore::Runtime
-  agentcore-target.yaml  # AgentCoreTargetStack - gateway target + runtime invoke permission (prd only)
+  agentcore-target.yaml  # AgentCoreTargetStack - gateway target + runtime invoke permissions
 containers/nanobanana/   # the MCP server container: Dockerfile, app/, tests/, requirements*.txt (Python)
-scripts/deploy.sh        # sam build/deploy, image build + push, runtime rollout
+codepipeline/            # the pipeline: SAM template, buildspecs, hand-created IAM policies, setup runbook
 ```
 
 Values reach nested stacks only through the root (`Parameters:` on each `AWS::CloudFormation::Stack`; sibling
@@ -46,7 +46,7 @@ stack (`agentcore/` in the ironbear-agentcore repo), which every AgentCore app u
 
 | Import | Used for |
 |---|---|
-| `ironbear-agentcore-ecr-nanobanana-uri` / `-arn` | runtime container image, ECR pull permission, `deploy.sh` push target |
+| `ironbear-agentcore-ecr-nanobanana-uri` / `-arn` | runtime container image, ECR pull permission, pipeline push target |
 | `ironbear-agentcore-artifactsbucketname` / `-artifactsbucketarn` | `IMAGE_BUCKET`; the runtime role may only use `nanobanana/<env>/*` |
 | `ironbear-agentcore-gatewayid` / `-gatewayrolearn` | gateway target registration (prd) |
 
@@ -57,34 +57,33 @@ Runtime container.
 
 ## Deploy
 
-Prereqs: AWS credentials and region, SAM CLI, Docker with buildx, a Google AI Studio API key, and the
-ironbear-agentcore stack deployed in the same account and region with `nanobanana` in its `AppRepositories`.
-Copy `samconfig.toml.example` to `samconfig.toml` and fill it in (add a `[dev]` section the same way, with
-`Environment=dev` and `RegisterWithGateway=false`).
+A push to the pipeline's branch tests the server, builds and pushes the arm64 image, and deploys this stack. Set it up
+once with [`codepipeline/README.md`](codepipeline/README.md), which also covers setting the Gemini API key.
+
+The image has to exist before the stack deploys, which is why the stack takes an `ImageTag`: the pipeline pushes the
+image tagged with the commit ID, then deploys with that tag. To deploy by hand, copy `samconfig.toml.example` to
+`samconfig.toml`, set `ImageTag` to a tag already in ECR, and run:
 
 ```bash
-GEMINI_API_KEY=... ./scripts/deploy.sh dev     # or prd
+sam build
+sam deploy --config-env prd
 ```
-
-The script runs `sam build` + `sam deploy --config-env <env>` twice: first without `ImageTag` (creates the
-secret; the `RuntimeStack` is skipped by the `HasImage` condition), then, after building and
-pushing the **linux/arm64** image to `ironbear-agentcore/nanobanana`, with `ImageTag` set so the runtime (`serverProtocol=MCP`, default IAM inbound auth) is
-created or updated. In prd it then calls `SynchronizeGatewayTargets` so the gateway picks up any change to the
-tools, and waits for the target to be `READY` again. It prints the gateway target settings at the end.
 
 ## Add to the Gateway
 
 `infrastructure/agentcore-target.yaml` registers the runtime on a shared AgentCore Gateway (see the
 `agentcore-consumer` skill for the contract). It is created only when `RegisterWithGateway=true`: `prd` sets it;
-`dev` leaves it `false` so a dev deploy cannot land on the one (production) gateway.
+the default is `false` so another environment cannot land on the one (production) gateway.
 
 - **Target:** an MCP server target with `GATEWAY_IAM_ROLE` credentials (IAM service `bedrock-agentcore`), so the
   gateway signs requests to the runtime with SigV4. There is no OAuth.
-- **Permission:** an `AWS::BedrockAgentCore::ResourcePolicy` on the runtime allows the gateway role (imported from
-  `ironbear-agentcore-gatewayrolearn`) to call `bedrock-agentcore:InvokeAgentRuntime`. The gateway repo is not modified.
+- **Permission:** two `AWS::BedrockAgentCore::ResourcePolicy` resources, on the runtime and on its `DEFAULT` endpoint,
+  allow the gateway role (imported from `ironbear-agentcore-gatewayrolearn`) to call
+  `bedrock-agentcore:InvokeAgentRuntime`. AgentCore checks both. The gateway repo is not modified; its role's
+  permissions boundary already allows runtime targets.
 - **Tool names:** `nanobanana___generate_image` and `nanobanana___edit_image` (target name + three underscores).
 - **Tool list sync:** the target uses `ListingMode: DEFAULT`, so the gateway keeps its own copy of the tool list.
-  `deploy.sh` re-synchronizes it after every prd deploy. If you change the runtime any other way, run
+  The pipeline re-synchronizes it after every deploy. If you change the runtime any other way, run
   `aws bedrock-agentcore-control synchronize-gateway-targets --gateway-identifier <gateway id> --target-id-list <GatewayTargetId output>`.
 - **Order:** the gateway stack must already be deployed in the same account and region.
 
@@ -92,7 +91,8 @@ MCP clients (Claude, Cursor) connect to the gateway's own `/mcp` URL using the g
 
 ## Teardown
 
-`sam delete --config-env <env>` removes everything except the `Retain` secret. Delete it manually, or redeploys with the same name will conflict. The ECR repository and bucket stay with the shared stack; to drop the repository, remove `nanobanana` from `AppRepositories` there after this stack is gone.
+See [`codepipeline/README.md`](codepipeline/README.md#teardown). The Gemini key secret is `Retain`: delete it by hand, or a
+redeploy with the same name will conflict.
 
 ## Local development
 

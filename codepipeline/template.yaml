@@ -1,0 +1,560 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  CodePipeline and CodeBuild projects (verify, build image, deploy) for the agentcore-nanobanana stack
+  (template.yaml in the repo root). The pipeline tests the MCP server, builds and pushes its arm64 container
+  image, then deploys the stack and its nested StorageStack, RuntimeStack and AgentCoreTargetStack. Deploy
+  with codepipeline/samconfig.toml (see samconfig.toml.example)
+
+Parameters:
+  GitHubConnectionArn:
+    Type: String
+    Description: CodeConnections ARN for this repo's GitHub connection, status Available.
+  GitHubOwner:
+    Type: String
+  GitHubRepo:
+    Type: String
+    Default: AgentCore-NanoBanana
+  ProjectShortName:
+    Type: String
+    Default: agentcore-nanobanana
+    Description: >-
+      Short name for the project, used in pipeline/CodeBuild/role/bucket names.
+      Keep this under 30 characters: it is prefixed onto the artifact bucket name,
+      which is capped at 63 characters by S3. The policies in iam/ name these resources
+      literally, so keep the default unless you change them too.
+  StackName:
+    Type: String
+    Default: agentcore-nanobanana
+    Description: >-
+      CloudFormation stack name of the app stack, matching stack_name in
+      the root samconfig.toml. Deploy permissions are scoped to this exact stack and
+      its nested stacks, never a prefix wildcard. The policies in iam/ name it literally,
+      so keep the default unless you change them too.
+  AppName:
+    Type: String
+    Default: nanobanana
+    Description: >-
+      AppName parameter of the app stack. Must be listed in AppRepositories on the ironbear-agentcore
+      stack, which owns the ECR repository the image is pushed to. The policies in iam/ name it literally.
+  SharedExportPrefix:
+    Type: String
+    Default: ironbear-agentcore
+    Description: >-
+      Export prefix of the shared ironbear-agentcore stack (ECR repository, artifacts bucket, gateway).
+      That stack must be deployed before this one.
+  GitHubBranch:
+    Type: String
+    Description: >-
+      Git branch to build from. For manual-only pipelines (production), this is the
+      branch used when you click Release change / start-pipeline-execution.
+  SourceDetectChanges:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+    Description: >-
+      When true, each push to GitHubBranch starts the pipeline. Set false for production
+      so deploys run only when you manually release (merge to main does not deploy).
+  SamArtifactsBucketName:
+    Type: String
+    Description: Existing SAM package bucket that sam deploy uploads the nested templates to.
+  CfnDeployRoleArn:
+    Type: String
+    Description: >-
+      ARN of the manually-created, out-of-band app deploy role
+      (agentcore-nanobanana-cfn-deployment, see iam/README.md). Passed to sam deploy
+      --role-arn so CodeBuildDeployRole never needs the app stack's own deploy-time
+      permissions directly. This is not the role this pipeline stack itself is deployed
+      with (agentcore-nanobanana-codepipeline-cfn-deployment).
+  EnableManualApproval:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "false"
+
+Conditions:
+  ManualApproval: !Equals [!Ref EnableManualApproval, "true"]
+
+Mappings:
+  BuildCompute:
+    Standard:
+      Type: BUILD_GENERAL1_MEDIUM
+    Image:
+      Type: BUILD_GENERAL1_SMALL
+
+Resources:
+  ArtifactBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "${ProjectShortName}-pipeline-artifacts-${AWS::AccountId}"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireOldArtifacts
+            Status: Enabled
+            ExpirationInDays: 30
+            NoncurrentVersionExpirationInDays: 7
+
+  CodeBuildLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub "/aws/codebuild/${ProjectShortName}"
+      RetentionInDays: 30
+
+  # Every role here carries the agentcore-nanobanana-codepipeline-boundary-policy permissions boundary,
+  # created by hand from iam/codepipeline-boundary-policy.json. A permission added to a role below has
+  # no effect until the boundary allows it too.
+
+  # Verify and the auto-approve gate. Logs and artifact bucket access only; no CloudFormation.
+  CodeBuildRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectShortName}-codebuild"
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/agentcore-nanobanana-codepipeline-boundary-policy"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codebuild.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: codebuild-logs-and-artifacts
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource:
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/${ProjectShortName}*"
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:GetObjectVersion
+                  - s3:PutObject
+                  - s3:GetBucketAcl
+                  - s3:GetBucketLocation
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt ArtifactBucket.Arn
+                  - !Sub "${ArtifactBucket.Arn}/*"
+
+  # Builds and pushes the container image. The only role that can write to the ECR repository.
+  CodeBuildImageRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectShortName}-codebuild-image"
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/agentcore-nanobanana-codepipeline-boundary-policy"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codebuild.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: codebuild-image
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource:
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/${ProjectShortName}*"
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:GetObjectVersion
+                  - s3:PutObject
+                  - s3:GetBucketAcl
+                  - s3:GetBucketLocation
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt ArtifactBucket.Arn
+                  - !Sub "${ArtifactBucket.Arn}/*"
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*" # this action does not support resource-level permissions
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:InitiateLayerUpload
+                  - ecr:UploadLayerPart
+                  - ecr:CompleteLayerUpload
+                  - ecr:PutImage
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                Resource:
+                  Fn::ImportValue: !Sub "${SharedExportPrefix}-ecr-${AppName}-arn"
+
+  CodeBuildDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectShortName}-codebuild-deploy"
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/agentcore-nanobanana-codepipeline-boundary-policy"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codebuild.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: codebuild-deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource:
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/${ProjectShortName}*"
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:GetObjectVersion
+                  - s3:PutObject
+                  - s3:GetBucketAcl
+                  - s3:GetBucketLocation
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt ArtifactBucket.Arn
+                  - !Sub "${ArtifactBucket.Arn}/*"
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                # deploy.yml uploads under this prefix (--s3-prefix "$STACK_NAME")
+                Resource: !Sub "arn:aws:s3:::${SamArtifactsBucketName}/${StackName}/*"
+              - Effect: Allow
+                Action:
+                  - s3:ListBucket
+                  - s3:GetBucketLocation
+                Resource: !Sub "arn:aws:s3:::${SamArtifactsBucketName}"
+              - Effect: Allow
+                Action:
+                  # The caller (this role) still drives the CloudFormation control plane
+                  # directly - these calls don't go through the execution role below.
+                  # The *resource-level* work CloudFormation does while provisioning
+                  # (IAM, AgentCore, Secrets Manager) runs under the out-of-band
+                  # CfnDeployRoleArn execution role instead, via `sam deploy --role-arn`,
+                  # never under this role directly.
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:ExecuteChangeSet
+                  - cloudformation:CreateStack
+                  - cloudformation:UpdateStack
+                  - cloudformation:DeleteStack
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:DescribeStackResource
+                  - cloudformation:DescribeStackResources
+                  - cloudformation:GetTemplate
+                  - cloudformation:GetTemplateSummary
+                  - cloudformation:ValidateTemplate
+                Resource:
+                  - !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${StackName}/*"
+                  # Nested stacks are named {parent}-{logicalId}-{random}. Listing the logical IDs
+                  # (rather than a bare ${StackName}-* prefix) keeps this role away from sibling
+                  # stacks that share the prefix, such as this pipeline's own stack. A new nested
+                  # stack in template.yaml must be added here and in iam/ (see iam/README.md).
+                  - !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${StackName}-StorageStack-*/*"
+                  - !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${StackName}-RuntimeStack-*/*"
+                  - !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${StackName}-AgentCoreTargetStack-*/*"
+              - Effect: Allow
+                Action:
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:DescribeChangeSet
+                Resource: !Sub "arn:aws:cloudformation:${AWS::Region}:aws:transform/Serverless-2016-10-31"
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !Ref CfnDeployRoleArn
+              - Effect: Allow
+                Action:
+                  # sync_gateway_target.py: has the gateway re-read the tool list after a deploy
+                  - bedrock-agentcore:GetGatewayTarget
+                  - bedrock-agentcore:SynchronizeGatewayTargets
+                Resource:
+                  Fn::ImportValue: !Sub "${SharedExportPrefix}-gatewayarn"
+
+  PipelineRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectShortName}-pipeline"
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/agentcore-nanobanana-codepipeline-boundary-policy"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codepipeline.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: pipeline-orchestration
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:GetObjectVersion
+                  - s3:PutObject
+                  - s3:GetBucketVersioning
+                  - s3:GetBucketLocation
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt ArtifactBucket.Arn
+                  - !Sub "${ArtifactBucket.Arn}/*"
+              - Effect: Allow
+                # Connections created since the service was renamed have codeconnections ARNs,
+                # older ones codestar-connections; each needs its own action prefix.
+                Action:
+                  - codestar-connections:UseConnection
+                  - codeconnections:UseConnection
+                Resource: !Ref GitHubConnectionArn
+              - Effect: Allow
+                Action:
+                  - codebuild:BatchGetBuilds
+                  - codebuild:StartBuild
+                Resource:
+                  - !GetAtt VerifyProject.Arn
+                  - !GetAtt BuildImageProject.Arn
+                  - !GetAtt DeployProject.Arn
+                  - !GetAtt AutoApproveProject.Arn
+
+  VerifyProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub "${ProjectShortName}-verify"
+      ServiceRole: !GetAtt CodeBuildRole.Arn
+      TimeoutInMinutes: 30
+      Artifacts:
+        Type: CODEPIPELINE
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: !FindInMap [BuildCompute, Standard, Type]
+        Image: aws/codebuild/standard:7.0
+        PrivilegedMode: false
+      Source:
+        Type: CODEPIPELINE
+        BuildSpec: codepipeline/infrastructure/buildspec/verify.yml
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: !Ref CodeBuildLogGroup
+
+  # AgentCore Runtime only runs linux/arm64 images, so this builds natively on an arm64 host.
+  BuildImageProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub "${ProjectShortName}-build-image"
+      ServiceRole: !GetAtt CodeBuildImageRole.Arn
+      TimeoutInMinutes: 30
+      Artifacts:
+        Type: CODEPIPELINE
+      Environment:
+        Type: ARM_CONTAINER
+        ComputeType: !FindInMap [BuildCompute, Image, Type]
+        Image: aws/codebuild/amazonlinux-aarch64-standard:3.0
+        PrivilegedMode: true # needed to run the Docker daemon
+        EnvironmentVariables:
+          - Name: REPOSITORY_URI
+            Value:
+              Fn::ImportValue: !Sub "${SharedExportPrefix}-ecr-${AppName}-uri"
+          # IMAGE_TAG (the commit ID) is set per run by the pipeline action
+      Source:
+        Type: CODEPIPELINE
+        BuildSpec: codepipeline/infrastructure/buildspec/build-image.yml
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: !Ref CodeBuildLogGroup
+
+  DeployProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub "${ProjectShortName}-deploy"
+      ServiceRole: !GetAtt CodeBuildDeployRole.Arn
+      TimeoutInMinutes: 30
+      Artifacts:
+        Type: CODEPIPELINE
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: !FindInMap [BuildCompute, Standard, Type]
+        Image: aws/codebuild/standard:7.0
+        PrivilegedMode: false
+        EnvironmentVariables:
+          - Name: STACK_NAME
+            Value: !Ref StackName
+          - Name: SAM_BUCKET
+            Value: !Ref SamArtifactsBucketName
+          - Name: CFN_DEPLOY_ROLE_ARN
+            Value: !Ref CfnDeployRoleArn
+          - Name: APP_NAME
+            Value: !Ref AppName
+          - Name: SHARED_EXPORT_PREFIX
+            Value: !Ref SharedExportPrefix
+          # IMAGE_TAG (the commit ID) is set per run by the pipeline action
+      Source:
+        Type: CODEPIPELINE
+        BuildSpec: codepipeline/infrastructure/buildspec/deploy.yml
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: !Ref CodeBuildLogGroup
+
+  AutoApproveProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub "${ProjectShortName}-auto-approve"
+      ServiceRole: !GetAtt CodeBuildRole.Arn
+      TimeoutInMinutes: 5
+      Artifacts:
+        Type: CODEPIPELINE
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/standard:7.0
+        PrivilegedMode: false
+      Source:
+        Type: CODEPIPELINE
+        BuildSpec: |
+          version: 0.2
+          phases:
+            build:
+              commands:
+                - echo "Auto-approve gate (EnableManualApproval=false)"
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: !Ref CodeBuildLogGroup
+
+  Pipeline:
+    Type: AWS::CodePipeline::Pipeline
+    Properties:
+      Name: !Sub "${ProjectShortName}"
+      RoleArn: !GetAtt PipelineRole.Arn
+      PipelineType: V2
+      ArtifactStore:
+        Type: S3
+        Location: !Ref ArtifactBucket
+      Stages:
+        - Name: Source
+          Actions:
+            - Name: GitHub_Source
+              Namespace: SourceVariables # exposes CommitId, used as the image tag
+              ActionTypeId:
+                Category: Source
+                Owner: AWS
+                Provider: CodeStarSourceConnection
+                Version: "1"
+              Configuration:
+                ConnectionArn: !Ref GitHubConnectionArn
+                FullRepositoryId: !Sub "${GitHubOwner}/${GitHubRepo}"
+                BranchName: !Ref GitHubBranch
+                DetectChanges: !Ref SourceDetectChanges
+                OutputArtifactFormat: CODE_ZIP
+              OutputArtifacts:
+                - Name: SourceOutput
+
+        - Name: Verify
+          Actions:
+            - Name: Verify
+              ActionTypeId:
+                Category: Build
+                Owner: AWS
+                Provider: CodeBuild
+                Version: "1"
+              Configuration:
+                ProjectName: !Ref VerifyProject
+              InputArtifacts:
+                - Name: SourceOutput
+
+        - Name: Approve
+          Actions:
+            - !If
+              - ManualApproval
+              - Name: Manual_Approval
+                ActionTypeId:
+                  Category: Approval
+                  Owner: AWS
+                  Provider: Manual
+                  Version: "1"
+                Configuration:
+                  CustomData: !Sub "Approve deployment of ${StackName}"
+              - Name: Auto_Approve
+                ActionTypeId:
+                  Category: Build
+                  Owner: AWS
+                  Provider: CodeBuild
+                  Version: "1"
+                Configuration:
+                  ProjectName: !Ref AutoApproveProject
+                InputArtifacts:
+                  - Name: SourceOutput
+
+        - Name: Deploy
+          Actions:
+            - Name: Build_Image
+              RunOrder: 1
+              ActionTypeId:
+                Category: Build
+                Owner: AWS
+                Provider: CodeBuild
+                Version: "1"
+              Configuration:
+                ProjectName: !Ref BuildImageProject
+                EnvironmentVariables: '[{"name":"IMAGE_TAG","value":"#{SourceVariables.CommitId}","type":"PLAINTEXT"}]'
+              InputArtifacts:
+                - Name: SourceOutput
+            - Name: Deploy_Runtime
+              RunOrder: 2
+              ActionTypeId:
+                Category: Build
+                Owner: AWS
+                Provider: CodeBuild
+                Version: "1"
+              Configuration:
+                ProjectName: !Ref DeployProject
+                EnvironmentVariables: '[{"name":"IMAGE_TAG","value":"#{SourceVariables.CommitId}","type":"PLAINTEXT"}]'
+              InputArtifacts:
+                - Name: SourceOutput
+
+Outputs:
+  PipelineName:
+    Value: !Ref Pipeline
+  ArtifactBucketName:
+    Value: !Ref ArtifactBucket
+  CodeBuildRoleArn:
+    Value: !GetAtt CodeBuildRole.Arn
+  CodeBuildImageRoleArn:
+    Value: !GetAtt CodeBuildImageRole.Arn
+  CodeBuildDeployRoleArn:
+    Value: !GetAtt CodeBuildDeployRole.Arn
+  VerifyProjectName:
+    Value: !Ref VerifyProject
+  BuildImageProjectName:
+    Value: !Ref BuildImageProject
+  DeployProjectName:
+    Value: !Ref DeployProject
