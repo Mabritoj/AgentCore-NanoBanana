@@ -15,7 +15,7 @@
       "Resource": "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/nanobanana-prd-runtime-role",
       "Condition": {
         "ArnEquals": {
-          "iam:PermissionsBoundary": "arn:aws:iam::<YOUR_ACCOUNT_ID>:policy/agentcore-nanobanana-runtime-boundary-policy"
+          "iam:PermissionsBoundary": "arn:aws:iam::<YOUR_ACCOUNT_ID>:policy/ironbear-agentcore-nanobanana-runtime-boundary-policy"
         }
       }
     },

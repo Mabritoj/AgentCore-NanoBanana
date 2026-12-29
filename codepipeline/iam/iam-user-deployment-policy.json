@@ -52,7 +52,7 @@
       "Sid": "PassPipelineDeployRole",
       "Effect": "Allow",
       "Action": "iam:PassRole",
-      "Resource": "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/agentcore-nanobanana-codepipeline-cfn-deployment",
+      "Resource": "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/ironbear-agentcore-nanobanana-codepipeline-cfn-deployment",
       "Condition": {
         "StringEquals": {
           "iam:PassedToService": "cloudformation.amazonaws.com"

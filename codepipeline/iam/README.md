@@ -7,13 +7,13 @@ These roles are separate from the gateway's, so a deploy here can't change the g
 
 | Role | Deploys | Policies to attach |
 | --- | --- | --- |
-| `agentcore-nanobanana-cfn-deployment` | `agentcore/template.yaml`: Gemini key secret, runtime, gateway target | `agentcore-nanobanana-app-policy`, `agentcore-nanobanana-runtime-role-policy` |
-| `agentcore-nanobanana-codepipeline-cfn-deployment` | `codepipeline/template.yaml`: the pipeline | `agentcore-nanobanana-codepipeline-policy`, `agentcore-nanobanana-codepipeline-role-policy` |
+| `ironbear-agentcore-nanobanana-cfn-deployment` | `agentcore/template.yaml`: Gemini key secret, runtime, gateway target | `ironbear-agentcore-nanobanana-app-policy`, `ironbear-agentcore-nanobanana-runtime-role-policy` |
+| `ironbear-agentcore-nanobanana-codepipeline-cfn-deployment` | `codepipeline/template.yaml`: the pipeline | `ironbear-agentcore-nanobanana-codepipeline-policy`, `ironbear-agentcore-nanobanana-codepipeline-role-policy` |
 
 | File | Covers |
 | --- | --- |
-| `app-trust-policy.json` | Trust policy of `agentcore-nanobanana-cfn-deployment` |
-| `codepipeline-trust-policy.json` | Trust policy of `agentcore-nanobanana-codepipeline-cfn-deployment` |
+| `app-trust-policy.json` | Trust policy of `ironbear-agentcore-nanobanana-cfn-deployment` |
+| `codepipeline-trust-policy.json` | Trust policy of `ironbear-agentcore-nanobanana-codepipeline-cfn-deployment` |
 | `app-policy.json` | Nested stacks, SAM artifacts, the runtime and its resource policies, the gateway target, the secret |
 | `runtime-role-policy.json` | Creating, editing and passing the runtime role, and AgentCore's service-linked role |
 | `runtime-boundary-policy.json` | Permissions boundary: the most the runtime role can do. **Don't attach it** |
@@ -22,7 +22,11 @@ These roles are separate from the gateway's, so a deploy here can't change the g
 | `codepipeline-boundary-policy.json` | Permissions boundary: the most any pipeline or CodeBuild role can do. **Don't attach it** |
 | `iam-user-deployment-policy.json` | The deploy user: running `sam deploy` in `codepipeline/`, nothing else |
 
-Every managed policy is named `agentcore-nanobanana-` plus its file name.
+Every managed policy is named `ironbear-agentcore-nanobanana-` plus its file name.
+
+Only what you create by hand has the `ironbear-` prefix. The stacks, the pipeline, the CodeBuild projects and the roles
+the stacks create stay `agentcore-nanobanana-*`: the gateway's own policies cover every CodeBuild project named
+`ironbear-agentcore-*`, so a prefixed name here would fall under them.
 
 ## Step 1: Fill in the placeholders
 
@@ -52,28 +56,28 @@ Run this in the same shell, with an admin identity.
 ```bash
 cd rendered.local
 
-aws iam create-role --role-name agentcore-nanobanana-cfn-deployment \
+aws iam create-role --role-name ironbear-agentcore-nanobanana-cfn-deployment \
   --assume-role-policy-document file://app-trust-policy.json
-aws iam create-role --role-name agentcore-nanobanana-codepipeline-cfn-deployment \
+aws iam create-role --role-name ironbear-agentcore-nanobanana-codepipeline-cfn-deployment \
   --assume-role-policy-document file://codepipeline-trust-policy.json
 
 for p in app-policy runtime-role-policy runtime-boundary-policy \
   codepipeline-policy codepipeline-role-policy codepipeline-boundary-policy iam-user-deployment-policy; do
-  aws iam create-policy --policy-name "agentcore-nanobanana-$p" --policy-document "file://$p.json"
+  aws iam create-policy --policy-name "ironbear-agentcore-nanobanana-$p" --policy-document "file://$p.json"
 done
 
 # The two boundaries are not attached to anything here: the templates set them on the roles they create.
-attach() { aws iam attach-role-policy --role-name "$1" --policy-arn "arn:aws:iam::$ACCOUNT_ID:policy/agentcore-nanobanana-$2"; }
-attach agentcore-nanobanana-cfn-deployment app-policy
-attach agentcore-nanobanana-cfn-deployment runtime-role-policy
-attach agentcore-nanobanana-codepipeline-cfn-deployment codepipeline-policy
-attach agentcore-nanobanana-codepipeline-cfn-deployment codepipeline-role-policy
+attach() { aws iam attach-role-policy --role-name "$1" --policy-arn "arn:aws:iam::$ACCOUNT_ID:policy/ironbear-agentcore-nanobanana-$2"; }
+attach ironbear-agentcore-nanobanana-cfn-deployment app-policy
+attach ironbear-agentcore-nanobanana-cfn-deployment runtime-role-policy
+attach ironbear-agentcore-nanobanana-codepipeline-cfn-deployment codepipeline-policy
+attach ironbear-agentcore-nanobanana-codepipeline-cfn-deployment codepipeline-role-policy
 
 # The deploy user. Pick your own name, or attach the policy to the gateway's existing deploy user instead.
-DEPLOY_USER=agentcore-nanobanana-deployment
+DEPLOY_USER=ironbear-agentcore-nanobanana-deployment
 aws iam create-user --user-name "$DEPLOY_USER"
 aws iam attach-user-policy --user-name "$DEPLOY_USER" \
-  --policy-arn "arn:aws:iam::$ACCOUNT_ID:policy/agentcore-nanobanana-iam-user-deployment-policy"
+  --policy-arn "arn:aws:iam::$ACCOUNT_ID:policy/ironbear-agentcore-nanobanana-iam-user-deployment-policy"
 ```
 
 Create the user's access key in the console (**IAM > Users > Security credentials**), then store it with
@@ -81,15 +85,15 @@ Create the user's access key in the console (**IAM > Users > Security credential
 
 | File | Setting | Role |
 | --- | --- | --- |
-| `codepipeline/samconfig.toml` | `role_arn` | `agentcore-nanobanana-codepipeline-cfn-deployment` |
-| `codepipeline/samconfig.toml` | `CfnDeployRoleArn` | `agentcore-nanobanana-cfn-deployment` |
-| `agentcore/samconfig.toml` (manual deploys) | `role_arn` | `agentcore-nanobanana-cfn-deployment` |
+| `codepipeline/samconfig.toml` | `role_arn` | `ironbear-agentcore-nanobanana-codepipeline-cfn-deployment` |
+| `codepipeline/samconfig.toml` | `CfnDeployRoleArn` | `ironbear-agentcore-nanobanana-cfn-deployment` |
+| `agentcore/samconfig.toml` (manual deploys) | `role_arn` | `ironbear-agentcore-nanobanana-cfn-deployment` |
 
 To change a policy later, edit the file, render it again and publish a new version. IAM keeps at most five versions.
 
 ```bash
 aws iam create-policy-version --set-as-default \
-  --policy-arn "arn:aws:iam::$ACCOUNT_ID:policy/agentcore-nanobanana-app-policy" \
+  --policy-arn "arn:aws:iam::$ACCOUNT_ID:policy/ironbear-agentcore-nanobanana-app-policy" \
   --policy-document file://app-policy.json
 ```
 

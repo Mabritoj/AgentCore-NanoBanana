@@ -85,10 +85,10 @@ Parameters:
     Type: String
     Description: >-
       ARN of the manually-created, out-of-band app deploy role
-      (agentcore-nanobanana-cfn-deployment, see iam/README.md). Passed to sam deploy
+      (ironbear-agentcore-nanobanana-cfn-deployment, see iam/README.md). Passed to sam deploy
       --role-arn so CodeBuildDeployRole never needs the app stack's own deploy-time
       permissions directly. This is not the role this pipeline stack itself is deployed
-      with (agentcore-nanobanana-codepipeline-cfn-deployment).
+      with (ironbear-agentcore-nanobanana-codepipeline-cfn-deployment).
   EnableManualApproval:
     Type: String
     AllowedValues: ["true", "false"]
@@ -137,7 +137,7 @@ Resources:
       LogGroupName: !Sub "/aws/codebuild/${ProjectShortName}"
       RetentionInDays: 30
 
-  # Every role here carries the agentcore-nanobanana-codepipeline-boundary-policy permissions boundary,
+  # Every role here carries the ironbear-agentcore-nanobanana-codepipeline-boundary-policy permissions boundary,
   # created by hand from iam/codepipeline-boundary-policy.json. A permission added to a role below has
   # no effect until the boundary allows it too.
 
@@ -146,7 +146,7 @@ Resources:
     Type: AWS::IAM::Role
     Properties:
       RoleName: !Sub "${ProjectShortName}-codebuild"
-      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/agentcore-nanobanana-codepipeline-boundary-policy"
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/ironbear-agentcore-nanobanana-codepipeline-boundary-policy"
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -183,7 +183,7 @@ Resources:
     Type: AWS::IAM::Role
     Properties:
       RoleName: !Sub "${ProjectShortName}-codebuild-image"
-      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/agentcore-nanobanana-codepipeline-boundary-policy"
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/ironbear-agentcore-nanobanana-codepipeline-boundary-policy"
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -233,7 +233,7 @@ Resources:
     Type: AWS::IAM::Role
     Properties:
       RoleName: !Sub "${ProjectShortName}-codebuild-deploy"
-      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/agentcore-nanobanana-codepipeline-boundary-policy"
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/ironbear-agentcore-nanobanana-codepipeline-boundary-policy"
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -326,7 +326,7 @@ Resources:
     Type: AWS::IAM::Role
     Properties:
       RoleName: !Sub "${ProjectShortName}-pipeline"
-      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/agentcore-nanobanana-codepipeline-boundary-policy"
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/ironbear-agentcore-nanobanana-codepipeline-boundary-policy"
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:

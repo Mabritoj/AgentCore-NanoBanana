@@ -20,7 +20,7 @@
       ],
       "Condition": {
         "ArnEquals": {
-          "iam:PermissionsBoundary": "arn:aws:iam::<YOUR_ACCOUNT_ID>:policy/agentcore-nanobanana-codepipeline-boundary-policy"
+          "iam:PermissionsBoundary": "arn:aws:iam::<YOUR_ACCOUNT_ID>:policy/ironbear-agentcore-nanobanana-codepipeline-boundary-policy"
         }
       }
     },

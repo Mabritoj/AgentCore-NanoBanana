@@ -21,7 +21,7 @@ confirm_changeset = true
 s3_bucket = "<YOUR_SAM_DEPLOYMENTS_BUCKET>"
 s3_prefix = "agentcore-nanobanana-pipeline"
 region = "us-east-1"
-role_arn = "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/agentcore-nanobanana-codepipeline-cfn-deployment"
+role_arn = "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/ironbear-agentcore-nanobanana-codepipeline-cfn-deployment"
 parameter_overrides = [
   "GitHubConnectionArn=<CODECONNECTIONS_ARN>",
   "GitHubOwner=<GITHUB_OWNER>",
@@ -39,7 +39,7 @@ parameter_overrides = [
   "GitHubBranch=main",
   "SourceDetectChanges=true",
   "SamArtifactsBucketName=<YOUR_SAM_DEPLOYMENTS_BUCKET>",
-  "CfnDeployRoleArn=arn:aws:iam::<YOUR_ACCOUNT_ID>:role/agentcore-nanobanana-cfn-deployment",
+  "CfnDeployRoleArn=arn:aws:iam::<YOUR_ACCOUNT_ID>:role/ironbear-agentcore-nanobanana-cfn-deployment",
   "EnableManualApproval=true"
 ]
 tags = "BACKUP=\"agentcore-nanobanana-pipeline\""

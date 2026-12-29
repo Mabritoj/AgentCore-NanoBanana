@@ -46,7 +46,7 @@
       "Sid": "PassSelfToNestedStacks",
       "Effect": "Allow",
       "Action": "iam:PassRole",
-      "Resource": "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/agentcore-nanobanana-cfn-deployment",
+      "Resource": "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/ironbear-agentcore-nanobanana-cfn-deployment",
       "Condition": {
         "StringEquals": {
           "iam:PassedToService": "cloudformation.amazonaws.com"
