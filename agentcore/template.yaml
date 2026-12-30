@@ -109,6 +109,7 @@ Resources:
       TemplateURL: infrastructure/agentcore-target.yaml
       Parameters:
         AppName: !Ref AppName
+        Environment: !Ref Environment
         GatewayExportPrefix: !Ref SharedExportPrefix
         RuntimeArn: !GetAtt RuntimeStack.Outputs.RuntimeArn
         RuntimeId: !GetAtt RuntimeStack.Outputs.RuntimeId

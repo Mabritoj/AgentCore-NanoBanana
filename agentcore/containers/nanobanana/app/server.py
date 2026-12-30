@@ -5,9 +5,11 @@ Runs as an AgentCore Runtime container: streamable-HTTP MCP on 0.0.0.0:8000/mcp,
 """
 import asyncio
 import base64
+import json
 import logging
 import os
 import re
+import sys
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -26,6 +28,15 @@ from . import gemini
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
 log = logging.getLogger("nanobanana")
+
+# One line of plain JSON per Gemini call. CloudWatch Logs Insights reads its fields directly, and the dashboard and
+# alarms in infrastructure/agentcore-target.yaml use them by name. Don't add the prompt to it.
+events = logging.getLogger("nanobanana.events")
+events.setLevel(logging.INFO)
+events.propagate = False
+_events_handler = logging.StreamHandler(sys.stdout)
+_events_handler.setFormatter(logging.Formatter("%(message)s"))
+events.addHandler(_events_handler)
 
 IMAGE_BUCKET = os.environ.get("IMAGE_BUCKET", "")
 # The bucket is shared by AgentCore apps; this app's role may only write under its own prefix.
@@ -134,6 +145,7 @@ def _link_text(image_id: str) -> str:
 
 
 async def _run(
+    tool: str,
     prompt: str,
     model: str,
     aspect_ratio: str | None,
@@ -143,14 +155,35 @@ async def _run(
 ) -> list:
     if delivery in ("url", "both") and not IMAGE_BUCKET:
         raise ToolError("delivery='url' requires the server to be deployed with an image bucket; use 'inline'")
+    api_key = _api_key()
+    event = {
+        "event": "image",
+        "tool": tool,
+        "model": model,
+        "model_id": gemini.MODELS.get(model, model),
+        "resolution": resolution or "default",
+        "aspect_ratio": aspect_ratio or "default",
+        "reference_images": len(refs or []),
+    }
+    started = time.monotonic()
     try:
         result = await gemini.generate(
-            _api_key(), prompt, model=model, aspect_ratio=aspect_ratio, resolution=resolution, reference_images=refs
+            api_key, prompt, model=model, aspect_ratio=aspect_ratio, resolution=resolution, reference_images=refs
         )
     except gemini.GeminiError as e:
+        event |= {"status": "error", "gemini_ms": round((time.monotonic() - started) * 1000), "error": str(e)[:300]}
+        events.info(json.dumps(event))
         raise ToolError(str(e)) from e
 
-    log.info("generated image model=%s bytes=%d", model, len(result.data))
+    event |= {
+        "status": "ok",
+        "gemini_ms": round((time.monotonic() - started) * 1000),
+        "model_version": result.model_version,
+        "input_tokens": result.input_tokens,
+        "output_tokens": result.output_tokens,
+        "bytes": len(result.data),
+    }
+    events.info(json.dumps(event))
     out: list = []
     inline = delivery in ("inline", "both")
     if IMAGE_BUCKET:
@@ -182,7 +215,7 @@ async def generate_image(
 
     The result includes an image ID. Pass it to edit_image to change the image, or to get_image_link for a new link.
     """
-    return await _run(prompt, model, aspect_ratio, resolution, delivery or DEFAULT_DELIVERY)
+    return await _run("generate_image", prompt, model, aspect_ratio, resolution, delivery or DEFAULT_DELIVERY)
 
 
 @mcp.tool()
@@ -212,7 +245,7 @@ async def edit_image(
     if sum(map(len, images)) > MAX_REFERENCE_BYTES:
         raise ToolError(f"The source images exceed {MAX_REFERENCE_BYTES // (1024 * 1024)} MB in total; use fewer")
     refs = [(raw, _sniff_mime(raw)) for raw in images]
-    return await _run(prompt, model, aspect_ratio, resolution, delivery or DEFAULT_DELIVERY, refs)
+    return await _run("edit_image", prompt, model, aspect_ratio, resolution, delivery or DEFAULT_DELIVERY, refs)
 
 
 @mcp.tool()

@@ -166,6 +166,42 @@
       "Resource": "arn:aws:cognito-idp:us-east-1:<YOUR_ACCOUNT_ID>:userpool/<IRONBEAR_USER_POOL_ID>"
     },
     {
+      "Sid": "Dashboard",
+      "Effect": "Allow",
+      "Action": [
+        "cloudwatch:PutDashboard",
+        "cloudwatch:GetDashboard",
+        "cloudwatch:DeleteDashboards",
+        "cloudwatch:TagResource",
+        "cloudwatch:UntagResource",
+        "cloudwatch:ListTagsForResource"
+      ],
+      "Resource": "arn:aws:cloudwatch::<YOUR_ACCOUNT_ID>:dashboard/nanobanana-prd"
+    },
+    {
+      "Sid": "Alarms",
+      "Effect": "Allow",
+      "Action": [
+        "cloudwatch:PutMetricAlarm",
+        "cloudwatch:DescribeAlarms",
+        "cloudwatch:DeleteAlarms",
+        "cloudwatch:TagResource",
+        "cloudwatch:UntagResource",
+        "cloudwatch:ListTagsForResource"
+      ],
+      "Resource": "arn:aws:cloudwatch:us-east-1:<YOUR_ACCOUNT_ID>:alarm:nanobanana-prd-*"
+    },
+    {
+      "Sid": "ImageMetrics",
+      "Effect": "Allow",
+      "Action": [
+        "logs:PutMetricFilter",
+        "logs:DescribeMetricFilters",
+        "logs:DeleteMetricFilter"
+      ],
+      "Resource": "arn:aws:logs:us-east-1:<YOUR_ACCOUNT_ID>:log-group:/aws/bedrock-agentcore/runtimes/nanobanana_prd_mcp-*"
+    },
+    {
       "Sid": "GeminiSecret",
       "Effect": "Allow",
       "Action": [
