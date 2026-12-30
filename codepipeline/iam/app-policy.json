@@ -73,6 +73,15 @@
       "Resource": "*"
     },
     {
+      "Sid": "CreateRuntimeBeforeItHasAnId",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock-agentcore:CreateAgentRuntimeEndpoint",
+        "bedrock-agentcore:TagResource"
+      ],
+      "Resource": "arn:aws:bedrock-agentcore:us-east-1:<YOUR_ACCOUNT_ID>:runtime/*"
+    },
+    {
       "Sid": "ManageRuntime",
       "Effect": "Allow",
       "Action": [

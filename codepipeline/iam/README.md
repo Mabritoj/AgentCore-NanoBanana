@@ -106,5 +106,8 @@ aws iam create-policy-version --set-as-default \
   pipeline and CodeBuild roles' is `codepipeline-boundary-policy.json`.
 - **The app deploy role can add or change targets on any gateway in the account.** IAM can't scope target actions
   below the gateway. It can't change a gateway itself.
+- **`runtime/*` in `app-policy.json` is needed.** Creating a runtime also creates its `DEFAULT` endpoint and tags it,
+  and AgentCore checks both before the runtime has an ID, so a rule scoped to the runtime's name never matches.
 - **No delete for the secret.** It is `DeletionPolicy: Retain`, so the role has no `secretsmanager:DeleteSecret`. If the
-  first deploy fails and rolls back, delete the secret by hand before retrying if the event says it already exists.
+  first deploy fails and rolls back, delete the stack, then the secret, before retrying. Use
+  `aws secretsmanager delete-secret --force-delete-without-recovery`: a normal delete keeps the name reserved for days.
