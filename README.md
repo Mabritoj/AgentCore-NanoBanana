@@ -134,13 +134,21 @@ MCP clients (Claude, Cursor) connect to the gateway's own `/mcp` URL using the g
   what the gateway received, allowed and refused.
 - **Alarms:** `nanobanana-prd-failed-images` (3 or more in an hour) and `nanobanana-prd-slow-images` (p90 over 60
   seconds). They notify nobody; add `AlarmActions` with an SNS topic to change that.
-- **Per-image log line:** the server writes one JSON line per Gemini call (`"event": "image"`) with the tool, model ID,
-  the version that answered, size options, `gemini_ms`, tokens and status. It leaves the prompt out, though a
-  failed call includes Gemini's reply, which may quote it. The gateway's own log holds whole requests. The dashboard and
-  the alarms' metrics use these fields by name, so rename them everywhere.
-- **Traces:** the container's traces need CloudWatch Transaction Search; see the `ironbear-agentcore` README.
-- **Log expiry:** AgentCore creates the runtime's log group itself and never expires it. Set that once by hand, and again
-  if the runtime is ever replaced:
+- **Per-image log line:** the server writes one JSON line per image (`"event": "image"`) with the tool, prompt, status or
+  error, model ID, the version that answered, size options, `gemini_ms`, tokens, the image's ID, the IDs it was edited
+  from, and `s3_link`. That link opens the S3 console, so it needs an AWS sign-in, and works until the bucket expires the
+  image. The dashboard and the alarms' metrics use these fields by name, so rename them everywhere.
+- **Who asked:** only the gateway knows the user, so the dashboard matches its log to the server's by trace ID. It shows
+  the Cognito user ID. To get the person behind it:
+
+  ```bash
+  aws cognito-idp list-users --region us-east-1 --user-pool-id <user pool id> --filter 'sub = "<user id>"'
+  ```
+
+- **Traces:** need CloudWatch Transaction Search; see the `ironbear-agentcore` README. The server hooks its web app into
+  tracing itself (`create_app` in `app/server.py`), so its spans join the gateway's trace.
+- **Log expiry:** AgentCore creates the runtime's log group itself and never expires it, and it now holds prompts. Set
+  that once by hand, and again if the runtime is ever replaced:
 
   ```bash
   aws logs put-retention-policy --region us-east-1 --retention-in-days 30 \

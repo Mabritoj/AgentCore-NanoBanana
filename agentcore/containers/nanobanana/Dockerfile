@@ -4,6 +4,8 @@ ARG BASE_IMAGE=public.ecr.aws/docker/library/python:3.13-slim
 FROM --platform=linux/arm64 ${BASE_IMAGE}
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# No traces for health checks
+ENV OTEL_PYTHON_STARLETTE_EXCLUDED_URLS=ping
 WORKDIR /srv
 
 COPY requirements.txt .
