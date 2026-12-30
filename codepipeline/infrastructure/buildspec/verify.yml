@@ -1,0 +1,28 @@
+version: 0.2
+
+env:
+  shell: bash
+  variables:
+    SAM_CLI_TELEMETRY: "0"
+
+phases:
+  install:
+    runtime-versions:
+      # Same Python as the container image. Also pinned because the cfn-lint versions SAM CLI allows
+      # don't support Python 3.15.
+      python: 3.13
+    commands:
+      # Separate environments: SAM CLI and the server pin different versions of shared packages.
+      - python -m venv /tmp/sam && /tmp/sam/bin/pip install "aws-sam-cli>=1.175.0"
+      - python -m venv /tmp/app && /tmp/app/bin/pip install -r agentcore/containers/nanobanana/requirements-dev.txt
+  build:
+    commands:
+      - |
+        set -euo pipefail
+        cd "$CODEBUILD_SRC_DIR/agentcore"
+        REGION="${AWS_REGION:-$AWS_DEFAULT_REGION}"
+        /tmp/sam/bin/sam validate --lint --region "$REGION"
+        # sam validate only covers the root template
+        /tmp/sam/bin/cfn-lint --regions "$REGION" --template infrastructure/*.yaml
+        cd containers/nanobanana
+        /tmp/app/bin/python -m pytest

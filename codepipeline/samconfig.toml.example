@@ -1,0 +1,45 @@
+# Copy this file to samconfig.toml and fill in your own AWS account's values.
+# samconfig.toml is gitignored - it holds real account IDs and role ARNs.
+#
+# Deploys codepipeline/template.yaml: the pipeline that tests, builds and deploys the Nano Banana MCP
+# server with SAM.
+#
+# role_arn and CfnDeployRoleArn are different roles (see iam/README.md): role_arn deploys this
+# pipeline stack, CfnDeployRoleArn is what the pipeline uses to deploy the app stack.
+version = 0.1
+
+[default]
+[default.global.parameters]
+stack_name = "agentcore-nanobanana-pipeline"
+
+[default.validate.parameters]
+lint = true
+
+[default.deploy.parameters]
+capabilities = "CAPABILITY_NAMED_IAM"
+confirm_changeset = true
+s3_bucket = "<YOUR_SAM_DEPLOYMENTS_BUCKET>"
+s3_prefix = "agentcore-nanobanana-pipeline"
+region = "us-east-1"
+role_arn = "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/ironbear-agentcore-nanobanana-codepipeline-cfn-deployment"
+parameter_overrides = [
+  "GitHubConnectionArn=<CODECONNECTIONS_ARN>",
+  "GitHubOwner=<GITHUB_OWNER>",
+  "GitHubRepo=AgentCore-NanoBanana",
+  "ProjectShortName=agentcore-nanobanana",
+  "StackName=agentcore-nanobanana",
+  "AppName=nanobanana",
+  "SharedExportPrefix=ironbear-agentcore",
+  "ModelFlash=gemini-3.1-flash-image",
+  "ModelFlashLite=gemini-3.1-flash-lite-image",
+  "ModelPro=gemini-3-pro-image",
+  "ModelNanoBanana3=gemini-nano-banana-3",
+  "IdleSessionTimeoutSeconds=300",
+  "MaxSessionLifetimeSeconds=3600",
+  "GitHubBranch=main",
+  "SourceDetectChanges=true",
+  "SamArtifactsBucketName=<YOUR_SAM_DEPLOYMENTS_BUCKET>",
+  "CfnDeployRoleArn=arn:aws:iam::<YOUR_ACCOUNT_ID>:role/ironbear-agentcore-nanobanana-cfn-deployment",
+  "EnableManualApproval=true"
+]
+tags = "BACKUP=\"agentcore-nanobanana-pipeline\""

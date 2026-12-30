@@ -1,0 +1,69 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "WritePipelineRolesWithBoundary",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole",
+        "iam:PutRolePermissionsBoundary",
+        "iam:PutRolePolicy",
+        "iam:UpdateRole",
+        "iam:UpdateRoleDescription",
+        "iam:UpdateAssumeRolePolicy"
+      ],
+      "Resource": [
+        "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/agentcore-nanobanana-codebuild",
+        "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/agentcore-nanobanana-codebuild-image",
+        "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/agentcore-nanobanana-codebuild-deploy",
+        "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/agentcore-nanobanana-pipeline"
+      ],
+      "Condition": {
+        "ArnEquals": {
+          "iam:PermissionsBoundary": "arn:aws:iam::<YOUR_ACCOUNT_ID>:policy/ironbear-agentcore-nanobanana-codepipeline-boundary-policy"
+        }
+      }
+    },
+    {
+      "Sid": "ReadTagAndDeletePipelineRoles",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetRole",
+        "iam:GetRolePolicy",
+        "iam:ListRolePolicies",
+        "iam:ListAttachedRolePolicies",
+        "iam:ListRoleTags",
+        "iam:TagRole",
+        "iam:UntagRole",
+        "iam:DeleteRole",
+        "iam:DeleteRolePolicy",
+        "iam:DetachRolePolicy"
+      ],
+      "Resource": [
+        "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/agentcore-nanobanana-codebuild",
+        "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/agentcore-nanobanana-codebuild-image",
+        "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/agentcore-nanobanana-codebuild-deploy",
+        "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/agentcore-nanobanana-pipeline"
+      ]
+    },
+    {
+      "Sid": "PassPipelineRoles",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": [
+        "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/agentcore-nanobanana-codebuild",
+        "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/agentcore-nanobanana-codebuild-image",
+        "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/agentcore-nanobanana-codebuild-deploy",
+        "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/agentcore-nanobanana-pipeline"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": [
+            "codebuild.amazonaws.com",
+            "codepipeline.amazonaws.com"
+          ]
+        }
+      }
+    }
+  ]
+}

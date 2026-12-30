@@ -1,0 +1,25 @@
+version: 0.2
+
+# Builds the linux/arm64 MCP server image, checks that it starts, and pushes it to the shared
+# ironbear-agentcore/<app> repository tagged with the commit ID. REPOSITORY_URI comes from the CodeBuild
+# project, IMAGE_TAG from the pipeline action.
+
+env:
+  shell: bash
+  variables:
+    # One manifest per push. Attestations would push extra untagged manifests, which count towards the
+    # repository's "keep last 10 images" rule.
+    BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
+
+phases:
+  build:
+    commands:
+      - |
+        set -euo pipefail
+        REGION="${AWS_REGION:-$AWS_DEFAULT_REGION}"
+        IMAGE="$REPOSITORY_URI:$IMAGE_TAG"
+        docker build --platform linux/arm64 -t "$IMAGE" "$CODEBUILD_SRC_DIR/agentcore/containers/nanobanana"
+        bash "$CODEBUILD_SRC_DIR/codepipeline/infrastructure/scripts/smoke_test_image.sh" "$IMAGE"
+        aws ecr get-login-password --region "$REGION" \
+          | docker login --username AWS --password-stdin "${REPOSITORY_URI%%/*}"
+        docker push "$IMAGE"

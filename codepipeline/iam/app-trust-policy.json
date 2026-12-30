@@ -1,0 +1,26 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AllowCloudFormationToAssumeRole",
+      "Effect": "Allow",
+      "Principal": {
+        "Service": "cloudformation.amazonaws.com"
+      },
+      "Action": "sts:AssumeRole",
+      "Condition": {
+        "StringEquals": {
+          "aws:SourceAccount": "<YOUR_ACCOUNT_ID>"
+        },
+        "ArnLike": {
+          "aws:SourceArn": [
+            "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/agentcore-nanobanana/*",
+            "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/agentcore-nanobanana-SecretsStack-*/*",
+            "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/agentcore-nanobanana-RuntimeStack-*/*",
+            "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/agentcore-nanobanana-AgentCoreTargetStack-*/*"
+          ]
+        }
+      }
+    }
+  ]
+}

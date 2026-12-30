@@ -1,0 +1,137 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: AgentCore Runtime (MCP protocol) running the Nano Banana container, plus its execution role
+
+Parameters:
+  AppName:
+    Type: String
+  Environment:
+    Type: String
+  ContainerUri:
+    Type: String
+  RepositoryArn:
+    Type: String
+  GeminiSecretArn:
+    Type: String
+  ImageBucketName:
+    Type: String
+  ImageBucketArn:
+    Type: String
+  ModelFlash:
+    Type: String
+  ModelFlashLite:
+    Type: String
+  ModelPro:
+    Type: String
+  ModelNanoBanana3:
+    Type: String
+  IdleSessionTimeoutSeconds:
+    Type: Number
+  MaxSessionLifetimeSeconds:
+    Type: Number
+
+Resources:
+  RuntimeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${AppName}-${Environment}-runtime-role"
+      # Caps what this role can ever do. Created by hand (codepipeline/iam/runtime-boundary-policy.json) and
+      # must exist before this stack deploys. A permission added below must be added there too.
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/ironbear-agentcore-nanobanana-runtime-boundary-policy"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: bedrock-agentcore.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:*"
+      Policies:
+        - PolicyName: !Sub "${AppName}-${Environment}-runtime-policy"
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: EcrAuthToken
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*" # this action does not support resource-level permissions
+              - Sid: EcrPull
+                Effect: Allow
+                Action:
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                Resource: !Ref RepositoryArn
+              - Sid: Logs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                  - logs:DescribeLogStreams
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/*"
+              # AgentCore Observability: OpenTelemetry traces (X-Ray) and metrics from opentelemetry-instrument.
+              - Sid: LogsDescribe
+                Effect: Allow
+                Action: logs:DescribeLogGroups
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:*"
+              - Sid: XRayTraces
+                Effect: Allow
+                Action:
+                  - xray:PutTraceSegments
+                  - xray:PutTelemetryRecords
+                  - xray:GetSamplingRules
+                  - xray:GetSamplingTargets
+                Resource: "*" # these actions do not support resource-level permissions
+              - Sid: Metrics
+                Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*" # PutMetricData has no resource-level permissions; scoped by namespace instead
+                Condition:
+                  StringEquals:
+                    cloudwatch:namespace: bedrock-agentcore
+              - Sid: ReadGeminiKey
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref GeminiSecretArn
+              - Sid: WriteImages
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                # Shared bucket: this app may only touch its own prefix.
+                Resource: !Sub "${ImageBucketArn}/${AppName}/${Environment}/*"
+
+  McpRuntime:
+    Type: AWS::BedrockAgentCore::Runtime
+    Properties:
+      AgentRuntimeName: !Sub "${AppName}_${Environment}_mcp"
+      Description: Nano Banana (Gemini image) MCP server
+      RoleArn: !GetAtt RuntimeRole.Arn
+      AgentRuntimeArtifact:
+        ContainerConfiguration:
+          ContainerUri: !Ref ContainerUri
+      NetworkConfiguration:
+        NetworkMode: PUBLIC
+      ProtocolConfiguration: MCP
+      # The server is stateless, so an idle session holds nothing worth keeping; release its compute sooner.
+      LifecycleConfiguration:
+        IdleRuntimeSessionTimeout: !Ref IdleSessionTimeoutSeconds
+        MaxLifetime: !Ref MaxSessionLifetimeSeconds
+      EnvironmentVariables:
+        GEMINI_SECRET_ARN: !Ref GeminiSecretArn
+        IMAGE_BUCKET: !Ref ImageBucketName
+        IMAGE_PREFIX: !Sub "${AppName}/${Environment}/images/"
+        # Model IDs behind the tools' model options (app/gemini.py)
+        GEMINI_MODEL_FLASH: !Ref ModelFlash
+        GEMINI_MODEL_FLASH_LITE: !Ref ModelFlashLite
+        GEMINI_MODEL_PRO: !Ref ModelPro
+        GEMINI_MODEL_NANO_BANANA_3: !Ref ModelNanoBanana3
+
+Outputs:
+  RuntimeArn:
+    Value: !GetAtt McpRuntime.AgentRuntimeArn
+  RuntimeId:
+    Value: !GetAtt McpRuntime.AgentRuntimeId

@@ -1,0 +1,30 @@
+# Copy this file to samconfig.toml and fill in your own AWS account's values.
+# samconfig.toml is gitignored - it holds real account IDs and role ARNs.
+#
+# Only for deploying by hand: the pipeline (codepipeline/) passes its own settings. ImageTag must name an
+# image that is already in the ironbear-agentcore/nanobanana ECR repository.
+version = 0.1
+
+[prd]
+[prd.deploy.parameters]
+stack_name = "agentcore-nanobanana"
+s3_bucket = "<YOUR_SAM_DEPLOYMENTS_BUCKET>"
+s3_prefix = "agentcore-nanobanana"
+region = "us-east-1"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM CAPABILITY_NAMED_IAM"
+role_arn = "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/ironbear-agentcore-nanobanana-cfn-deployment" # codepipeline/iam/README.md
+parameter_overrides = [
+  "AppName=nanobanana",
+  "Environment=prd",
+  "ImageTag=<IMAGE_TAG>",
+  "SharedExportPrefix=ironbear-agentcore",
+  "RegisterWithGateway=true",
+  "ModelFlash=gemini-3.1-flash-image",
+  "ModelFlashLite=gemini-3.1-flash-lite-image",
+  "ModelPro=gemini-3-pro-image",
+  "ModelNanoBanana3=gemini-nano-banana-3",
+  "IdleSessionTimeoutSeconds=300",
+  "MaxSessionLifetimeSeconds=3600",
+]
+tags = "BACKUP=\"agentcore-nanobanana\""

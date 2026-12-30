@@ -1,0 +1,131 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Nano Banana MCP server on Bedrock AgentCore Runtime (root stack; resources live in infrastructure/ nested stacks)
+
+# No Globals block: this project has no AWS::Serverless::Function resources. The compute is an
+# AgentCore Runtime container (see infrastructure/runtime.yaml), which SAM has no native resource for.
+
+Parameters:
+  AppName:
+    Type: String
+    Default: nanobanana
+    AllowedPattern: "^[a-z][a-z0-9]{0,19}$"
+    Description: >-
+      Lowercase alphanumeric app name. Used in resource names (the runtime name only allows letters, digits,
+      underscores) and must be listed in AppRepositories on the ironbear-agentcore stack, which owns this
+      app's ECR repository (ironbear-agentcore/<AppName>) and the shared artifacts bucket
+  Environment:
+    Type: String
+    AllowedValues: [dev, prd]
+  ImageTag:
+    Type: String
+    AllowedPattern: "^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$"
+    Description: >-
+      Tag of an image that is already in the app's ECR repository. The pipeline (codepipeline/) pushes one
+      tagged with the commit ID, then deploys this stack with it
+  SharedExportPrefix:
+    Type: String
+    Default: ironbear-agentcore
+    Description: Export prefix of the shared ironbear-agentcore stack (ECR repository, artifacts bucket, gateway)
+  RegisterWithGateway:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "false"
+    Description: Register the runtime as a target on the shared gateway. Only prd sets this; there is one gateway and it is production
+
+  ModelFlash:
+    Type: String
+    Default: gemini-3.1-flash-image
+    AllowedPattern: "^gemini-[a-z0-9.-]+$"
+    Description: Gemini model ID behind the tools' model option flash (the default model)
+  ModelFlashLite:
+    Type: String
+    Default: gemini-3.1-flash-lite-image
+    AllowedPattern: "^gemini-[a-z0-9.-]+$"
+    Description: Gemini model ID behind the tools' model option flash-lite
+  ModelPro:
+    Type: String
+    Default: gemini-3-pro-image
+    AllowedPattern: "^gemini-[a-z0-9.-]+$"
+    Description: Gemini model ID behind the tools' model option pro
+  ModelNanoBanana3:
+    Type: String
+    Default: gemini-nano-banana-3
+    AllowedPattern: "^gemini-[a-z0-9.-]+$"
+    Description: Gemini model ID behind the tools' model option nano-banana-3
+  IdleSessionTimeoutSeconds:
+    Type: Number
+    Default: 300
+    MinValue: 60
+    Description: Seconds an idle runtime session is kept before its compute is released (AgentCore default is 900)
+  MaxSessionLifetimeSeconds:
+    Type: Number
+    Default: 3600
+    MinValue: 60
+    Description: Upper bound on one runtime session's lifetime (AgentCore default is 28800)
+
+Conditions:
+  RegisterTarget: !Equals [!Ref RegisterWithGateway, "true"]
+
+Resources:
+  SecretsStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: infrastructure/secrets.yaml
+      Parameters:
+        AppName: !Ref AppName
+        Environment: !Ref Environment
+
+  RuntimeStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: infrastructure/runtime.yaml
+      Parameters:
+        AppName: !Ref AppName
+        Environment: !Ref Environment
+        # The ECR repository and the artifacts bucket belong to the shared ironbear-agentcore stack.
+        ContainerUri: !Sub
+          - "${RepositoryUri}:${ImageTag}"
+          - RepositoryUri:
+              Fn::ImportValue: !Sub "${SharedExportPrefix}-ecr-${AppName}-uri"
+        RepositoryArn:
+          Fn::ImportValue: !Sub "${SharedExportPrefix}-ecr-${AppName}-arn"
+        GeminiSecretArn: !GetAtt SecretsStack.Outputs.GeminiSecretArn
+        ImageBucketName:
+          Fn::ImportValue: !Sub "${SharedExportPrefix}-artifactsbucketname"
+        ImageBucketArn:
+          Fn::ImportValue: !Sub "${SharedExportPrefix}-artifactsbucketarn"
+        ModelFlash: !Ref ModelFlash
+        ModelFlashLite: !Ref ModelFlashLite
+        ModelPro: !Ref ModelPro
+        ModelNanoBanana3: !Ref ModelNanoBanana3
+        IdleSessionTimeoutSeconds: !Ref IdleSessionTimeoutSeconds
+        MaxSessionLifetimeSeconds: !Ref MaxSessionLifetimeSeconds
+
+  AgentCoreTargetStack:
+    Type: AWS::CloudFormation::Stack
+    Condition: RegisterTarget
+    Properties:
+      TemplateURL: infrastructure/agentcore-target.yaml
+      Parameters:
+        AppName: !Ref AppName
+        GatewayExportPrefix: !Ref SharedExportPrefix
+        RuntimeArn: !GetAtt RuntimeStack.Outputs.RuntimeArn
+        RuntimeId: !GetAtt RuntimeStack.Outputs.RuntimeId
+
+Outputs:
+  GeminiSecretArn:
+    Value: !GetAtt SecretsStack.Outputs.GeminiSecretArn
+  RuntimeArn:
+    Value: !GetAtt RuntimeStack.Outputs.RuntimeArn
+  GatewayTargetName:
+    Condition: RegisterTarget
+    Value: !GetAtt AgentCoreTargetStack.Outputs.GatewayTargetName
+  GatewayTargetId:
+    Condition: RegisterTarget
+    Description: With GatewayId, used by the pipeline to re-synchronize the gateway's tool list after a deploy
+    Value: !GetAtt AgentCoreTargetStack.Outputs.GatewayTargetId
+  GatewayId:
+    Condition: RegisterTarget
+    Value: !GetAtt AgentCoreTargetStack.Outputs.GatewayId
+
