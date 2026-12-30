@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: Registers the Nano Banana MCP runtime as an MCP server target on a shared AgentCore Gateway
+Description: Registers the Nano Banana MCP runtime as a target on a shared AgentCore Gateway, and says who may use its tools
 
 Parameters:
   AppName:
@@ -81,6 +81,48 @@ Resources:
             IamCredentialProvider:
               Service: bedrock-agentcore
               Region: !Ref AWS::Region
+
+  # Members may use this app's tools. Add people by hand: aws cognito-idp admin-add-user-to-group
+  ToolUsersGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: !Ref AppName
+      Description: !Sub "May use the ${AppName} tools on the AgentCore Gateway"
+      UserPoolId:
+        Fn::ImportValue: !Sub "${GatewayExportPrefix}-userpoolid"
+
+  # Only blocks anything once the gateway's policy engine is in ENFORCE mode; in LOG_ONLY it just logs the decision.
+  ToolAccessPolicy:
+    Type: AWS::BedrockAgentCore::Policy
+    # The tool names must already exist on the gateway, or AgentCore rejects the policy
+    DependsOn: GatewayTarget
+    Properties:
+      Name: !Sub "${AppName}_tools"
+      Description: !Sub "Members of the ${AppName} group may use the ${AppName} tools"
+      PolicyEngineId:
+        Fn::ImportValue: !Sub "${GatewayExportPrefix}-policyengineid"
+      ValidationMode: FAIL_ON_ANY_FINDINGS
+      Definition:
+        Cedar:
+          # The groups claim is a list that reaches Cedar as text, e.g. ["nanobanana","other"]. Matching the quotes
+          # too keeps a group such as nanobanana-test from passing.
+          Statement: !Sub
+            - |
+              permit(
+                principal is AgentCore::OAuthUser,
+                action in [
+                  AgentCore::Action::"${AppName}___generate_image",
+                  AgentCore::Action::"${AppName}___edit_image",
+                  AgentCore::Action::"${AppName}___get_image_link"
+                ],
+                resource == AgentCore::Gateway::"${GatewayArn}"
+              )
+              when {
+                principal.hasTag("cognito:groups") &&
+                principal.getTag("cognito:groups") like "*\"${AppName}\"*"
+              };
+            - GatewayArn:
+                Fn::ImportValue: !Sub "${GatewayExportPrefix}-gatewayarn"
 
 Outputs:
   GatewayTargetName:

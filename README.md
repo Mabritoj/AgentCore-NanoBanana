@@ -69,6 +69,7 @@ stack (`agentcore/` in the ironbear-agentcore repo), which every AgentCore app u
 | `ironbear-agentcore-ecr-nanobanana-uri` / `-arn` | runtime container image, ECR pull permission, pipeline push target |
 | `ironbear-agentcore-artifactsbucketname` / `-artifactsbucketarn` | `IMAGE_BUCKET`; the runtime role may only use `nanobanana/<env>/*` |
 | `ironbear-agentcore-gatewayid` / `-gatewayrolearn` | gateway target registration (prd) |
+| `ironbear-agentcore-gatewayarn` / `-policyengineid` / `-userpoolid` | tool access policy and its Cognito group (prd) |
 
 `SharedExportPrefix` (default `ironbear-agentcore`) is the prefix of all of these. dev and prd share the one ECR
 repository (images are tagged by commit) and the one bucket (separate prefixes).
@@ -107,6 +108,22 @@ the default is `false` so another environment cannot land on the one (production
   The pipeline re-synchronizes it after every deploy. If you change the runtime any other way, run
   `aws bedrock-agentcore-control synchronize-gateway-targets --gateway-identifier <gateway id> --target-id-list <GatewayTargetId output>`.
 - **Order:** the gateway stack must already be deployed in the same account and region.
+
+### Who may use the tools
+
+The same template creates a Cognito group named `nanobanana` and a Cedar policy that lets its members call the three
+tools. Until the gateway's `PolicyEngineMode` is `ENFORCE`, a denial is only logged. Add someone with:
+
+```bash
+aws cognito-idp admin-add-user-to-group --region us-east-1 \
+  --user-pool-id <UserPoolId output of ironbear-agentcore> --username you@example.com --group-name nanobanana
+```
+
+Groups are written into the token when it is issued, so reconnect the connector, or wait for the token to renew.
+
+**Adding a tool takes two deploys.** AgentCore rejects a policy that names a tool the gateway doesn't have yet, and the
+gateway only learns of it at the end of a deploy. Deploy the tool, then add it to `ToolAccessPolicy`. To remove or
+rename one, take it out of the policy first.
 
 MCP clients (Claude, Cursor) connect to the gateway's own `/mcp` URL using the gateway's inbound auth.
 
