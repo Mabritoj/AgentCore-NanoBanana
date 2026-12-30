@@ -26,12 +26,17 @@ def _fake_gemini(request: httpx.Request) -> httpx.Response:
     assert request.headers["x-goog-api-key"] == "test-key"
     body = json.loads(request.content)
     request_bodies.append(body)
+    if body["contents"][0]["parts"][0]["text"] == "make Gemini fail":
+        return httpx.Response(429, text="quota exceeded")
     cfg = body["generationConfig"]
     assert cfg["responseModalities"] == ["TEXT", "IMAGE"]
     return httpx.Response(200, json={"candidates": [{"content": {"parts": [
         {"text": "here you go"},
         {"inlineData": {"mimeType": "image/png", "data": base64.b64encode(gemini_image[0]).decode()}},
-    ]}}]})
+    ]}}],
+        "modelVersion": "flash-from-gemini",
+        "usageMetadata": {"promptTokenCount": 7, "candidatesTokenCount": 1290, "thoughtsTokenCount": 10},
+    })
 
 
 @pytest.fixture(scope="module")
@@ -267,3 +272,39 @@ def test_link_expiry_is_capped_by_credentials(server):
     assert srv._link_expiry(temporary(20), now) == now + timedelta(minutes=20)
     assert srv._link_expiry(temporary(600), now) == full
     assert srv._link_expiry(Credentials("a", "s"), now) == full
+
+
+@pytest.fixture
+def event_lines(server):
+    """The raw lines written for the dashboard."""
+    from app import server as srv
+
+    stream, handler = io.StringIO(), srv.events.handlers[0]
+    original = handler.setStream(stream)
+    yield lambda: stream.getvalue().splitlines()
+    handler.setStream(original)
+
+
+@pytest.mark.asyncio
+async def test_logs_one_json_line_per_image(server, event_lines):
+    await _call(server, "generate_image", {"prompt": "a secret banana", "resolution": "2K"})
+    [line] = event_lines()
+    assert "secret" not in line  # prompts stay out of the log
+    event = json.loads(line)
+    assert event.pop("gemini_ms") >= 0
+    assert event == {
+        "event": "image", "tool": "generate_image", "status": "ok",
+        "model": "flash", "model_id": "gemini-3.1-flash-image", "model_version": "flash-from-gemini",
+        "resolution": "2K", "aspect_ratio": "default", "reference_images": 0,
+        "input_tokens": 7, "output_tokens": 1300, "bytes": len(gemini_image[0]),
+    }
+
+
+@pytest.mark.asyncio
+async def test_logs_failed_call(server, event_lines):
+    _, res = await _call(server, "edit_image", {"prompt": "make Gemini fail", "images_base64": [base64.b64encode(PNG).decode()]})
+    assert res.is_error
+    [line] = event_lines()
+    event = json.loads(line)
+    assert (event["status"], event["tool"], event["reference_images"]) == ("error", "edit_image", 1)
+    assert "429" in event["error"]

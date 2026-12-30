@@ -50,7 +50,7 @@ agentcore/                 # the app
   infrastructure/
     secrets.yaml           # SecretsStack  - Gemini API key secret
     runtime.yaml           # RuntimeStack  - runtime execution role + AWS::BedrockAgentCore::Runtime
-    agentcore-target.yaml  # AgentCoreTargetStack - gateway target + runtime invoke permissions
+    agentcore-target.yaml  # AgentCoreTargetStack - gateway target, runtime invoke permissions, tool policy, dashboard + alarms
   containers/nanobanana/   # the MCP server container: Dockerfile, app/, tests/, requirements*.txt (Python)
 codepipeline/              # the pipeline: SAM template, buildspecs, hand-created IAM policies, setup runbook
 ```
@@ -69,6 +69,7 @@ stack (`agentcore/` in the ironbear-agentcore repo), which every AgentCore app u
 | `ironbear-agentcore-ecr-nanobanana-uri` / `-arn` | runtime container image, ECR pull permission, pipeline push target |
 | `ironbear-agentcore-artifactsbucketname` / `-artifactsbucketarn` | `IMAGE_BUCKET`; the runtime role may only use `nanobanana/<env>/*` |
 | `ironbear-agentcore-gatewayid` / `-gatewayrolearn` | gateway target registration (prd) |
+| `ironbear-agentcore-gatewayloggroupname` | gateway widgets on the dashboard |
 | `ironbear-agentcore-gatewayarn` / `-policyengineid` / `-userpoolid` | tool access policy and its Cognito group (prd) |
 
 `SharedExportPrefix` (default `ironbear-agentcore`) is the prefix of all of these. dev and prd share the one ECR
@@ -127,6 +128,25 @@ rename one, take it out of the policy first.
 
 MCP clients (Claude, Cursor) connect to the gateway's own `/mcp` URL using the gateway's inbound auth.
 
+## Monitoring
+
+- **Dashboard:** `nanobanana-prd` in CloudWatch: images per day, Gemini response time, tokens by model, failures, and
+  what the gateway received, allowed and refused.
+- **Alarms:** `nanobanana-prd-failed-images` (3 or more in an hour) and `nanobanana-prd-slow-images` (p90 over 60
+  seconds). They notify nobody; add `AlarmActions` with an SNS topic to change that.
+- **Per-image log line:** the server writes one JSON line per Gemini call (`"event": "image"`) with the tool, model ID,
+  the version that answered, size options, `gemini_ms`, tokens and status. It leaves the prompt out, though a
+  failed call includes Gemini's reply, which may quote it. The gateway's own log holds whole requests. The dashboard and
+  the alarms' metrics use these fields by name, so rename them everywhere.
+- **Traces:** the container's traces need CloudWatch Transaction Search; see the `ironbear-agentcore` README.
+- **Log expiry:** AgentCore creates the runtime's log group itself and never expires it. Set that once by hand, and again
+  if the runtime is ever replaced:
+
+  ```bash
+  aws logs put-retention-policy --region us-east-1 --retention-in-days 30 \
+    --log-group-name "/aws/bedrock-agentcore/runtimes/<runtime id>-DEFAULT"
+  ```
+
 ## Teardown
 
 See [`codepipeline/README.md`](codepipeline/README.md#teardown). The Gemini key secret is `Retain`: delete it by hand, or a
@@ -149,7 +169,7 @@ GEMINI_API_KEY=... .venv/bin/python -m app.server # serves http://localhost:8000
 - Sessions: the server keeps no state, so `IdleSessionTimeoutSeconds` (default 300) and `MaxSessionLifetimeSeconds`
   (default 3600) are set below AgentCore's defaults (900 and 28800) to release idle compute sooner. Raise them if
   cold starts show up in latency.
-- Observability: the container runs under `opentelemetry-instrument` (`aws-opentelemetry-distro`) and the runtime
+- Tracing: the container runs under `opentelemetry-instrument` (`aws-opentelemetry-distro`) and the runtime
   role can write X-Ray traces and `bedrock-agentcore` metrics. Traces only appear in the AgentCore Observability
   views once CloudWatch Transaction Search is enabled for the account (one-time, in the CloudWatch console under
   Application Signals > Transaction Search).

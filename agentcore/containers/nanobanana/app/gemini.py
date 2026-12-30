@@ -31,6 +31,9 @@ class GeneratedImage:
     data: bytes
     mime_type: str
     text: str
+    model_version: str = ""  # the version that answered, as Gemini reports it
+    input_tokens: int = 0
+    output_tokens: int = 0  # includes thinking, which is billed as output
 
 
 def _new_client() -> httpx.AsyncClient:
@@ -112,4 +115,12 @@ async def generate(
     text = "\n".join(text_chunks)
     if image is None:
         raise GeminiError(f"Model returned no image. Model said: {text or candidates[0].get('finishReason', 'unknown')}")
-    return GeneratedImage(data=image[0], mime_type=image[1], text=text)
+    usage = payload.get("usageMetadata") or {}
+    return GeneratedImage(
+        data=image[0],
+        mime_type=image[1],
+        text=text,
+        model_version=payload.get("modelVersion", ""),
+        input_tokens=usage.get("promptTokenCount", 0),
+        output_tokens=usage.get("candidatesTokenCount", 0) + usage.get("thoughtsTokenCount", 0),
+    )

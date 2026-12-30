@@ -14,7 +14,7 @@ These roles are separate from the gateway's, so a deploy here can't change the g
 | --- | --- |
 | `app-trust-policy.json` | Trust policy of `ironbear-agentcore-nanobanana-cfn-deployment` |
 | `codepipeline-trust-policy.json` | Trust policy of `ironbear-agentcore-nanobanana-codepipeline-cfn-deployment` |
-| `app-policy.json` | Nested stacks, SAM artifacts, the runtime and its resource policies, the gateway target, the tool access policy and its group, the secret |
+| `app-policy.json` | Nested stacks, SAM artifacts, the runtime and its resource policies, the gateway target, the tool access policy and its group, the dashboard and alarms, the secret |
 | `runtime-role-policy.json` | Creating, editing and passing the runtime role, and AgentCore's service-linked role |
 | `runtime-boundary-policy.json` | Permissions boundary: the most the runtime role can do. **Don't attach it** |
 | `codepipeline-policy.json` | Pipeline, CodeBuild projects, artifact bucket, build logs |

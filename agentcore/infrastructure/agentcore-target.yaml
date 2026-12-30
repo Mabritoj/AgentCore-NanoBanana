@@ -1,8 +1,10 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: Registers the Nano Banana MCP runtime as a target on a shared AgentCore Gateway, and says who may use its tools
+Description: Registers the Nano Banana MCP runtime as a target on a shared AgentCore Gateway, says who may use its tools, and monitors them
 
 Parameters:
   AppName:
+    Type: String
+  Environment:
     Type: String
   GatewayExportPrefix:
     Type: String
@@ -123,6 +125,104 @@ Resources:
               };
             - GatewayArn:
                 Fn::ImportValue: !Sub "${GatewayExportPrefix}-gatewayarn"
+
+  # Monitoring. AgentCore may only create the runtime's log group on its first call, and the log metrics need it. Creating
+  # the gateway target calls the runtime to list its tools, so they wait for that.
+  # The alarms have no actions: they only show their state, in CloudWatch and on the dashboard.
+  FailedImagesMetric:
+    Type: AWS::Logs::MetricFilter
+    DependsOn: GatewayTarget
+    Properties:
+      LogGroupName: !Sub "/aws/bedrock-agentcore/runtimes/${RuntimeId}-DEFAULT"
+      FilterName: !Sub "${AppName}-${Environment}-failed-images"
+      FilterPattern: '{ $.event = "image" && $.status = "error" }'
+      MetricTransformations:
+        - MetricNamespace: !Sub "${AppName}/${Environment}"
+          MetricName: FailedImages
+          MetricValue: "1"
+
+  GeminiTimeMetric:
+    Type: AWS::Logs::MetricFilter
+    DependsOn: GatewayTarget
+    Properties:
+      LogGroupName: !Sub "/aws/bedrock-agentcore/runtimes/${RuntimeId}-DEFAULT"
+      FilterName: !Sub "${AppName}-${Environment}-gemini-time"
+      FilterPattern: '{ $.event = "image" && $.status = "ok" }'
+      MetricTransformations:
+        - MetricNamespace: !Sub "${AppName}/${Environment}"
+          MetricName: GeminiTime
+          MetricValue: $.gemini_ms
+          Unit: Milliseconds
+
+  FailedImagesAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AppName}-${Environment}-failed-images"
+      AlarmDescription: 3 or more Gemini calls failed within an hour. Gemini refusing a prompt counts as a failure
+      Namespace: !Sub "${AppName}/${Environment}"
+      MetricName: FailedImages
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  SlowImagesAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AppName}-${Environment}-slow-images"
+      AlarmDescription: One in ten Gemini calls took over 60 seconds within an hour. The server gives up at 120
+      Namespace: !Sub "${AppName}/${Environment}"
+      MetricName: GeminiTime
+      ExtendedStatistic: p90
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 60000
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  # Every other widget is a Logs Insights query. The image ones read the JSON line app/server.py writes per Gemini call.
+  Dashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub "${AppName}-${Environment}"
+      DashboardBody: !Sub
+        - |
+          {"widgets": [
+            {"type": "alarm", "x": 0, "y": 0, "width": 24, "height": 3, "properties": {
+              "title": "Alarms", "alarms": [
+                "${FailedImagesAlarm.Arn}",
+                "${SlowImagesAlarm.Arn}",
+                "arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:ironbear-agentcore-gateway-server-errors"]}},
+            {"type": "log", "x": 0, "y": 3, "width": 12, "height": 6, "properties": {
+              "region": "${AWS::Region}", "title": "Images per day", "view": "bar",
+              "query": "SOURCE '${RuntimeLogs}' | filter event = 'image' and status = 'ok' | stats count(*) as images by bin(1d)"}},
+            {"type": "log", "x": 12, "y": 3, "width": 12, "height": 6, "properties": {
+              "region": "${AWS::Region}", "title": "Gemini response time (seconds)", "view": "timeSeries", "stacked": false,
+              "query": "SOURCE '${RuntimeLogs}' | filter event = 'image' and status = 'ok' | stats avg(gemini_ms) / 1000 as average, pct(gemini_ms, 90) / 1000 as p90 by bin(1h)"}},
+            {"type": "log", "x": 0, "y": 9, "width": 24, "height": 5, "properties": {
+              "region": "${AWS::Region}", "title": "By model", "view": "table",
+              "query": "SOURCE '${RuntimeLogs}' | filter event = 'image' and status = 'ok' | stats count(*) as images, avg(gemini_ms) / 1000 as avg_seconds, sum(input_tokens) as tokens_in, sum(output_tokens) as tokens_out by model_id, model_version"}},
+            {"type": "log", "x": 0, "y": 14, "width": 12, "height": 7, "properties": {
+              "region": "${AWS::Region}", "title": "Latest images", "view": "table",
+              "query": "SOURCE '${RuntimeLogs}' | filter event = 'image' and status = 'ok' | fields @timestamp, tool, model_id, resolution, aspect_ratio, gemini_ms, output_tokens | sort @timestamp desc | limit 20"}},
+            {"type": "log", "x": 12, "y": 14, "width": 12, "height": 7, "properties": {
+              "region": "${AWS::Region}", "title": "Failed Gemini calls", "view": "table",
+              "query": "SOURCE '${RuntimeLogs}' | filter event = 'image' and status = 'error' | fields @timestamp, tool, model_id, gemini_ms, error | sort @timestamp desc | limit 20"}},
+            {"type": "log", "x": 0, "y": 21, "width": 8, "height": 7, "properties": {
+              "region": "${AWS::Region}", "title": "Gateway: requests by type (all apps)", "view": "table",
+              "query": "SOURCE '${GatewayLogGroupName}' | filter @message like /Received request for/ | parse @message /Received request for (?<request_type>[^ ]+) method/ | stats count(*) as requests by request_type"}},
+            {"type": "log", "x": 8, "y": 21, "width": 8, "height": 7, "properties": {
+              "region": "${AWS::Region}", "title": "Gateway: policy decisions by user (all apps)", "view": "table",
+              "query": "SOURCE '${GatewayLogGroupName}' | filter ispresent(body.policy.decision) | stats count(*) as calls by body.policy.principal.entityId, body.policy.decision"}},
+            {"type": "log", "x": 16, "y": 21, "width": 8, "height": 7, "properties": {
+              "region": "${AWS::Region}", "title": "Gateway: errors (all apps)", "view": "table",
+              "query": "SOURCE '${GatewayLogGroupName}' | filter @message like /\"isError\": *true/ | fields @timestamp, body.log, body.policy.reason | sort @timestamp desc | limit 20"}}
+          ]}
+        - GatewayLogGroupName:
+            Fn::ImportValue: !Sub "${GatewayExportPrefix}-gatewayloggroupname"
+          RuntimeLogs: !Sub "/aws/bedrock-agentcore/runtimes/${RuntimeId}-DEFAULT"
 
 Outputs:
   GatewayTargetName:
