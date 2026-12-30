@@ -132,6 +132,40 @@
       "Resource": "arn:aws:bedrock-agentcore:us-east-1:<YOUR_ACCOUNT_ID>:gateway/*"
     },
     {
+      "Sid": "ToolAccessPolicy",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock-agentcore:CreatePolicy",
+        "bedrock-agentcore:GetPolicy",
+        "bedrock-agentcore:UpdatePolicy",
+        "bedrock-agentcore:DeletePolicy",
+        "bedrock-agentcore:ListPolicies",
+        "bedrock-agentcore:GetPolicyEngine"
+      ],
+      "Resource": "arn:aws:bedrock-agentcore:us-east-1:<YOUR_ACCOUNT_ID>:policy-engine/ironbear_policy_engine-*"
+    },
+    {
+      "Sid": "ToolAccessPolicyOnGateway",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock-agentcore:ManageResourceScopedPolicy",
+        "bedrock-agentcore:InvokeGateway",
+        "bedrock-agentcore:GetGateway"
+      ],
+      "Resource": "arn:aws:bedrock-agentcore:us-east-1:<YOUR_ACCOUNT_ID>:gateway/*"
+    },
+    {
+      "Sid": "ToolUsersGroup",
+      "Effect": "Allow",
+      "Action": [
+        "cognito-idp:CreateGroup",
+        "cognito-idp:GetGroup",
+        "cognito-idp:UpdateGroup",
+        "cognito-idp:DeleteGroup"
+      ],
+      "Resource": "arn:aws:cognito-idp:us-east-1:<YOUR_ACCOUNT_ID>:userpool/<IRONBEAR_USER_POOL_ID>"
+    },
+    {
       "Sid": "GeminiSecret",
       "Effect": "Allow",
       "Action": [

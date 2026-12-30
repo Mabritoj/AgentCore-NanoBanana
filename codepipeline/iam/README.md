@@ -14,7 +14,7 @@ These roles are separate from the gateway's, so a deploy here can't change the g
 | --- | --- |
 | `app-trust-policy.json` | Trust policy of `ironbear-agentcore-nanobanana-cfn-deployment` |
 | `codepipeline-trust-policy.json` | Trust policy of `ironbear-agentcore-nanobanana-codepipeline-cfn-deployment` |
-| `app-policy.json` | Nested stacks, SAM artifacts, the runtime and its resource policies, the gateway target, the secret |
+| `app-policy.json` | Nested stacks, SAM artifacts, the runtime and its resource policies, the gateway target, the tool access policy and its group, the secret |
 | `runtime-role-policy.json` | Creating, editing and passing the runtime role, and AgentCore's service-linked role |
 | `runtime-boundary-policy.json` | Permissions boundary: the most the runtime role can do. **Don't attach it** |
 | `codepipeline-policy.json` | Pipeline, CodeBuild projects, artifact bucket, build logs |
@@ -37,12 +37,14 @@ output folder is gitignored, so real account details stay out of the repo.
 ACCOUNT_ID=123456789012
 SAM_BUCKET=your-sam-deployments-bucket
 CONNECTION_ARN=arn:aws:codeconnections:us-east-1:123456789012:connection/your-connection-id
+USER_POOL_ID=us-east-1_xxxxxxxxx   # UserPoolId output of the ironbear-agentcore stack
 
 mkdir -p rendered.local
 for f in *.json; do
   sed -e "s|<YOUR_ACCOUNT_ID>|$ACCOUNT_ID|g" \
       -e "s|<YOUR_SAM_DEPLOYMENTS_BUCKET>|$SAM_BUCKET|g" \
-      -e "s|<CODECONNECTIONS_ARN>|$CONNECTION_ARN|g" "$f" > "rendered.local/$f"
+      -e "s|<CODECONNECTIONS_ARN>|$CONNECTION_ARN|g" \
+      -e "s|<IRONBEAR_USER_POOL_ID>|$USER_POOL_ID|g" "$f" > "rendered.local/$f"
 done
 grep -l '<' rendered.local/*.json   # should print nothing
 ```
@@ -106,6 +108,9 @@ aws iam create-policy-version --set-as-default \
   pipeline and CodeBuild roles' is `codepipeline-boundary-policy.json`.
 - **The app deploy role can add or change targets on any gateway in the account.** IAM can't scope target actions
   below the gateway. It can't change a gateway itself.
+- **`InvokeGateway` is there for the tool access policy.** AgentCore requires it, and `ManageResourceScopedPolicy`, from
+  whoever creates a Cedar policy for a gateway.
+- **The role can write any policy in the gateway's policy engine**, not only this app's: policy IDs are generated.
 - **`runtime/*` in `app-policy.json` is needed.** Creating a runtime also creates its `DEFAULT` endpoint and tags it,
   and AgentCore checks both before the runtime has an ID, so a rule scoped to the runtime's name never matches.
 - **No delete for the secret.** It is `DeletionPolicy: Retain`, so the role has no `secretsmanager:DeleteSecret`. If the
