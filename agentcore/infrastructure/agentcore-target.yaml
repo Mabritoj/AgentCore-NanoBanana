@@ -208,19 +208,10 @@ Resources:
               "query": "SOURCE '${RuntimeLogs}' | filter event = 'image' and status = 'ok' | stats count(*) as images, avg(gemini_ms) / 1000 as avg_seconds, sum(input_tokens) as tokens_in, sum(output_tokens) as tokens_out by model_id, model_version"}},
             {"type": "log", "x": 0, "y": 14, "width": 24, "height": 8, "properties": {
               "region": "${AWS::Region}", "title": "Images: who asked for what, and where it is", "view": "table",
-              "query": "SOURCE '${GatewayLogGroupName}' | SOURCE '${RuntimeLogs}' | filter ispresent(body.policy.principal.entityId) or event = 'image' | fields coalesce(body.policy.principal.entityId, '') as f_user, coalesce(tool, '') as f_tool, coalesce(status, '') as f_status, coalesce(prompt, '') as f_prompt, coalesce(model_id, '') as f_model, coalesce(source_image_ids, '') as f_from, coalesce(s3_link, '') as f_link | stats max(@timestamp) as time, sortsLast(f_user) as user_id, sortsLast(f_tool) as tool_used, sortsLast(f_status) as result, sortsLast(f_prompt) as prompt_text, sortsLast(f_model) as model_used, sortsLast(f_from) as edited_from, sortsLast(f_link) as s3_console by trace_id | filter result != '' | sort time desc | limit 50"}},
+              "query": "SOURCE '${GatewayLogGroupName}' | SOURCE '${RuntimeLogs}' | filter ispresent(body.policy.principal.entityId) or event = 'image' | fields coalesce(body.policy.principal.entityId, '') as f_user, coalesce(tool, '') as f_tool, coalesce(status, '') as f_status, coalesce(prompt, '') as f_prompt, coalesce(model_id, '') as f_model, coalesce(source_image_ids, '') as f_from, coalesce(s3_link, '') as f_link | stats max(@timestamp) as t, sortsLast(f_user) as user_id, sortsLast(f_tool) as tool_used, sortsLast(f_status) as result, sortsLast(f_prompt) as prompt_text, sortsLast(f_model) as model_used, sortsLast(f_from) as edited_from, sortsLast(f_link) as s3_console by trace_id | filter result != '' | fields fromMillis(t) as time | sort t desc | limit 50 | display time, user_id, tool_used, result, prompt_text, model_used, edited_from, s3_console"}},
             {"type": "log", "x": 0, "y": 22, "width": 24, "height": 6, "properties": {
               "region": "${AWS::Region}", "title": "Failed images", "view": "table",
-              "query": "SOURCE '${RuntimeLogs}' | filter event = 'image' and status = 'error' | fields @timestamp, tool, error, prompt, model_id, gemini_ms | sort @timestamp desc | limit 20"}},
-            {"type": "log", "x": 0, "y": 28, "width": 8, "height": 7, "properties": {
-              "region": "${AWS::Region}", "title": "Gateway: requests by type (all apps)", "view": "table",
-              "query": "SOURCE '${GatewayLogGroupName}' | filter @message like /Received request for/ | parse @message /Received request for (?<request_type>[^ ]+) method/ | stats count(*) as requests by request_type"}},
-            {"type": "log", "x": 8, "y": 28, "width": 8, "height": 7, "properties": {
-              "region": "${AWS::Region}", "title": "Gateway: policy decisions by user (all apps)", "view": "table",
-              "query": "SOURCE '${GatewayLogGroupName}' | filter ispresent(body.policy.decision) | stats count(*) as calls by body.policy.principal.entityId, body.policy.decision"}},
-            {"type": "log", "x": 16, "y": 28, "width": 8, "height": 7, "properties": {
-              "region": "${AWS::Region}", "title": "Gateway: errors (all apps)", "view": "table",
-              "query": "SOURCE '${GatewayLogGroupName}' | filter @message like /\"isError\": *true/ | fields @timestamp, body.log, body.policy.reason | sort @timestamp desc | limit 20"}}
+              "query": "SOURCE '${RuntimeLogs}' | filter event = 'image' and status = 'error' | fields @timestamp, tool, error, prompt, model_id, gemini_ms | sort @timestamp desc | limit 20"}}
           ]}
         - GatewayLogGroupName:
             Fn::ImportValue: !Sub "${GatewayExportPrefix}-gatewayloggroupname"

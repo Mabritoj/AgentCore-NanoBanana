@@ -69,7 +69,7 @@ stack (`agentcore/` in the ironbear-agentcore repo), which every AgentCore app u
 | `ironbear-agentcore-ecr-nanobanana-uri` / `-arn` | runtime container image, ECR pull permission, pipeline push target |
 | `ironbear-agentcore-artifactsbucketname` / `-artifactsbucketarn` | `IMAGE_BUCKET`; the runtime role may only use `nanobanana/<env>/*` |
 | `ironbear-agentcore-gatewayid` / `-gatewayrolearn` | gateway target registration (prd) |
-| `ironbear-agentcore-gatewayloggroupname` | gateway widgets on the dashboard |
+| `ironbear-agentcore-gatewayloggroupname` | the user column on the dashboard |
 | `ironbear-agentcore-gatewayarn` / `-policyengineid` / `-userpoolid` | tool access policy and its Cognito group (prd) |
 
 `SharedExportPrefix` (default `ironbear-agentcore`) is the prefix of all of these. dev and prd share the one ECR
@@ -130,8 +130,8 @@ MCP clients (Claude, Cursor) connect to the gateway's own `/mcp` URL using the g
 
 ## Monitoring
 
-- **Dashboard:** `nanobanana-prd` in CloudWatch: images per day, Gemini response time, tokens by model, failures, and
-  what the gateway received, allowed and refused.
+- **Dashboard:** `nanobanana-prd` in CloudWatch: images per day, Gemini response time, tokens by model, who asked for
+  what, and failures. The gateway has its own, `ironbear-agentcore-gateway`, with what it allowed and refused.
 - **Alarms:** `nanobanana-prd-failed-images` (3 or more in an hour) and `nanobanana-prd-slow-images` (p90 over 60
   seconds). They notify nobody; add `AlarmActions` with an SNS topic to change that.
 - **Per-image log line:** the server writes one JSON line per image (`"event": "image"`) with the tool, prompt, status or
