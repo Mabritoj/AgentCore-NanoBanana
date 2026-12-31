@@ -17,9 +17,12 @@ from functools import lru_cache
 from typing import Annotated, Literal
 
 import boto3
+import uvicorn
 from botocore.exceptions import BotoCoreError, ClientError
 from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from opentelemetry import trace
+from opentelemetry.instrumentation.starlette import StarletteInstrumentor
 from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse
@@ -29,8 +32,8 @@ from . import gemini
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
 log = logging.getLogger("nanobanana")
 
-# One line of plain JSON per Gemini call. CloudWatch Logs Insights reads its fields directly, and the dashboard and
-# alarms in infrastructure/agentcore-target.yaml use them by name. Don't add the prompt to it.
+# One line of plain JSON per image request. CloudWatch Logs Insights reads its fields directly, and the dashboard and
+# alarms in infrastructure/agentcore-target.yaml use them by name. It holds the prompt, so keep the log's expiry short.
 events = logging.getLogger("nanobanana.events")
 events.setLevel(logging.INFO)
 events.propagate = False
@@ -103,6 +106,17 @@ def _save_image(data: bytes, mime: str) -> str:
     return image_id
 
 
+def _console_link(image_id: str) -> str:
+    """Where the image is in the S3 console. Needs an AWS sign-in, unlike a presigned link, so it is safe to log."""
+    return f"https://console.aws.amazon.com/s3/object/{IMAGE_BUCKET}?prefix={IMAGE_PREFIX}{image_id}"
+
+
+def _trace_id() -> str:
+    """ID of the trace this request belongs to, empty when the server runs without opentelemetry-instrument."""
+    context = trace.get_current_span().get_span_context()
+    return trace.format_trace_id(context.trace_id) if context.is_valid else ""
+
+
 def _image_key(image_id: str) -> str:
     if not IMAGE_BUCKET:
         raise ToolError("Image IDs require the server to be deployed with an image bucket")
@@ -152,6 +166,7 @@ async def _run(
     resolution: str | None,
     delivery: str,
     refs: list[tuple[bytes, str]] | None = None,
+    source_image_ids: list[str] | None = None,
 ) -> list:
     if delivery in ("url", "both") and not IMAGE_BUCKET:
         raise ToolError("delivery='url' requires the server to be deployed with an image bucket; use 'inline'")
@@ -159,11 +174,14 @@ async def _run(
     event = {
         "event": "image",
         "tool": tool,
+        "trace_id": _trace_id(),
+        "prompt": prompt,
         "model": model,
         "model_id": gemini.MODELS.get(model, model),
         "resolution": resolution or "default",
         "aspect_ratio": aspect_ratio or "default",
         "reference_images": len(refs or []),
+        "source_image_ids": ", ".join(source_image_ids or []),
     }
     started = time.monotonic()
     try:
@@ -183,12 +201,19 @@ async def _run(
         "output_tokens": result.output_tokens,
         "bytes": len(result.data),
     }
+    image_id = ""
+    if IMAGE_BUCKET:
+        # Stored whatever the delivery, so that every result has an ID to edit or link to later.
+        try:
+            image_id = await asyncio.to_thread(_save_image, result.data, result.mime_type)
+        except ToolError as e:
+            events.info(json.dumps(event | {"status": "error", "error": str(e)}))
+            raise
+        event |= {"image_id": image_id, "s3_link": _console_link(image_id)}
     events.info(json.dumps(event))
     out: list = []
     inline = delivery in ("inline", "both")
-    if IMAGE_BUCKET:
-        # Stored whatever the delivery, so that every result has an ID to edit or link to later.
-        image_id = await asyncio.to_thread(_save_image, result.data, result.mime_type)
+    if image_id:
         out.append(f"Image ID: {image_id}")
         too_large = inline and len(result.data) > MAX_INLINE_BYTES
         if too_large:
@@ -245,7 +270,7 @@ async def edit_image(
     if sum(map(len, images)) > MAX_REFERENCE_BYTES:
         raise ToolError(f"The source images exceed {MAX_REFERENCE_BYTES // (1024 * 1024)} MB in total; use fewer")
     refs = [(raw, _sniff_mime(raw)) for raw in images]
-    return await _run("edit_image", prompt, model, aspect_ratio, resolution, delivery or DEFAULT_DELIVERY, refs)
+    return await _run("edit_image", prompt, model, aspect_ratio, resolution, delivery or DEFAULT_DELIVERY, refs, image_ids)
 
 
 @mcp.tool()
@@ -276,5 +301,13 @@ async def ping(_: Request) -> PlainTextResponse:
     return PlainTextResponse("ok")
 
 
+def create_app():
+    app = mcp.streamable_http_app(**HTTP_OPTIONS)
+    # opentelemetry-instrument misses this app, because the MCP SDK is imported before it hooks Starlette. Without this,
+    # requests start a trace of their own instead of joining the gateway's. Does nothing when tracing is off.
+    StarletteInstrumentor.instrument_app(app)
+    return app
+
+
 if __name__ == "__main__":
-    mcp.run(transport="streamable-http", port=8000, **HTTP_OPTIONS)
+    uvicorn.run(create_app(), host=HTTP_OPTIONS["host"], port=8000)

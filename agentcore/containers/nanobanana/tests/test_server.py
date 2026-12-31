@@ -54,7 +54,7 @@ def server():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    app = srv.mcp.streamable_http_app(**srv.HTTP_OPTIONS)
+    app = srv.create_app()
     uv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     t = threading.Thread(target=uv.run, daemon=True)
     t.start()
@@ -287,15 +287,14 @@ def event_lines(server):
 
 @pytest.mark.asyncio
 async def test_logs_one_json_line_per_image(server, event_lines):
-    await _call(server, "generate_image", {"prompt": "a secret banana", "resolution": "2K"})
+    await _call(server, "generate_image", {"prompt": "a banana", "resolution": "2K"})
     [line] = event_lines()
-    assert "secret" not in line  # prompts stay out of the log
     event = json.loads(line)
     assert event.pop("gemini_ms") >= 0
     assert event == {
-        "event": "image", "tool": "generate_image", "status": "ok",
+        "event": "image", "tool": "generate_image", "status": "ok", "prompt": "a banana", "trace_id": "",
         "model": "flash", "model_id": "gemini-3.1-flash-image", "model_version": "flash-from-gemini",
-        "resolution": "2K", "aspect_ratio": "default", "reference_images": 0,
+        "resolution": "2K", "aspect_ratio": "default", "reference_images": 0, "source_image_ids": "",
         "input_tokens": 7, "output_tokens": 1300, "bytes": len(gemini_image[0]),
     }
 
@@ -308,3 +307,30 @@ async def test_logs_failed_call(server, event_lines):
     event = json.loads(line)
     assert (event["status"], event["tool"], event["reference_images"]) == ("error", "edit_image", 1)
     assert "429" in event["error"]
+
+
+@pytest.mark.asyncio
+async def test_log_says_where_the_image_is_and_what_it_came_from(server, s3, event_lines):
+    _, made = await _call(server, "generate_image", {"prompt": "x"})
+    _, edited = await _call(server, "edit_image", {"prompt": "blue", "image_ids": [_image_id(made)]})
+    first, second = map(json.loads, event_lines())
+    assert (first["image_id"], first["source_image_ids"]) == (_image_id(made), "")
+    assert (second["image_id"], second["source_image_ids"]) == (_image_id(edited), _image_id(made))
+    assert first["s3_link"] == (
+        f"https://console.aws.amazon.com/s3/object/bucket?prefix=nanobanana/prd/images/{_image_id(made)}"
+    )
+    assert "?signed" not in "".join(event_lines())  # a presigned link would open the image for anyone reading the log
+
+
+@pytest.mark.asyncio
+async def test_logs_image_that_could_not_be_stored(server, s3, event_lines, monkeypatch):
+    def denied(**_):
+        raise ClientError({"Error": {"Code": "AccessDenied"}, "ResponseMetadata": {"HTTPStatusCode": 403}}, "PutObject")
+
+    monkeypatch.setattr(s3, "put_object", denied)
+    _, res = await _call(server, "generate_image", {"prompt": "x"})
+    assert res.is_error
+    [line] = event_lines()
+    event = json.loads(line)
+    assert (event["status"], event["output_tokens"]) == ("error", 1300)  # Gemini still charged for it
+    assert "could not be stored" in event["error"]
